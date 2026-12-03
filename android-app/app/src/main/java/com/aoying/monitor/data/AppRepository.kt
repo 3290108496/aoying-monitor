@@ -166,8 +166,15 @@ class AppRepository private constructor(context: Context) {
 
     private fun loadSettings(): AppSettings {
         val raw = prefs.getString(KEY_SETTINGS, null) ?: return AppSettings()
-        return runCatching { gson.fromJson(raw, AppSettings::class.java) ?: AppSettings() }
-            .getOrDefault(AppSettings())
+        return runCatching {
+            val parsed = gson.fromJson(raw, AppSettings::class.java) ?: AppSettings()
+            val isLegacyV1 = !raw.contains("traderErrorAlertEnabled")
+            parsed.copy(
+                pollIntervalSec = if (isLegacyV1 && parsed.pollIntervalSec <= 5) 15 else parsed.pollIntervalSec.coerceIn(5, 300),
+                traderErrorAlertEnabled = if (isLegacyV1) true else parsed.traderErrorAlertEnabled,
+                traderErrorThreshold = if (parsed.traderErrorThreshold <= 0) 3 else parsed.traderErrorThreshold
+            )
+        }.getOrDefault(AppSettings())
     }
 
     private fun loadAlerts(): List<PriceAlert> {

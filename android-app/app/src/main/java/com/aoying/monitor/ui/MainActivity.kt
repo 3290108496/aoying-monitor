@@ -28,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -42,11 +43,15 @@ import com.aoying.monitor.model.AlertCondition
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.RepeatMode
 import com.aoying.monitor.model.VibrationMode
+import com.aoying.monitor.network.BinancePriceWsClient
 import com.aoying.monitor.service.AlertNotifier
 import com.aoying.monitor.service.MonitorForegroundService
 import com.aoying.monitor.service.VibrationHelper
 import com.google.android.material.materialswitch.MaterialSwitch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
@@ -111,7 +116,9 @@ class MainActivity : AppCompatActivity() {
         }
         val sym = intent.getStringExtra(AlertNotifier.EXTRA_OPEN_SYMBOL)
         val mode = intent.getStringExtra(AlertNotifier.EXTRA_CG_MODE)
-        if (!sym.isNullOrBlank()) {
+        if (mode == "traders") {
+            binding.bottomNav.selectedItemId = R.id.nav_traders
+        } else if (!sym.isNullOrBlank()) {
             jumpToCoinGlass(sym, mode ?: "tv")
         }
     }
@@ -229,7 +236,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupChartControls() {
         binding.btnQuickAlert.setOnClickListener {
-            showAddAlertDialog(currentSymbol)
+            showAlertEditorDialog(editAlert = null, defaultSymbol = currentSymbol)
         }
         binding.btnCgRefresh.setOnClickListener {
             binding.coinGlassWebView.reload()
@@ -369,12 +376,15 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
+            onEdit = { alert -> showAlertEditorDialog(editAlert = alert, defaultSymbol = alert.symbol) },
             onDelete = { alert -> repo.deleteAlert(alert.id) }
         )
         binding.rvAlerts.layoutManager = LinearLayoutManager(this)
         binding.rvAlerts.adapter = alertAdapter
 
-        binding.btnNewAlert.setOnClickListener { showAddAlertDialog(currentSymbol) }
+        binding.btnNewAlert.setOnClickListener {
+            showAlertEditorDialog(editAlert = null, defaultSymbol = currentSymbol)
+        }
 
         binding.switchMasterMonitor.setOnCheckedChangeListener { _, isChecked ->
             repo.updateSettings { it.copy(monitoringEnabled = isChecked) }
@@ -386,10 +396,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showAddAlertDialog(defaultSymbol: String) {
+    private fun showAlertEditorDialog(editAlert: PriceAlert? = null, defaultSymbol: String = currentSymbol) {
         val db = DialogAddAlertBinding.inflate(layoutInflater)
-        val normSym = FormatUtils.normalizeSymbol(defaultSymbol)
-        db.etAlertSymbol.setText(normSym)
+        val initialSym = FormatUtils.normalizeSymbol(editAlert?.symbol ?: defaultSymbol)
+        db.etAlertSymbol.setText(initialSym)
 
         val condList = AlertCondition.values()
         db.spinnerAlertCond.adapter = ArrayAdapter(
@@ -405,13 +415,65 @@ class MainActivity : AppCompatActivity() {
             repeatList.map { it.label }
         )
 
-        fun refreshPriceHint() {
-            val sym = FormatUtils.normalizeSymbol(db.etAlertSymbol.text.toString())
-            val p = repo.getPrice(sym)
-            db.tvDialogLivePrice.text = if (p != null) {
-                "当前实时现价：${FormatUtils.formatPrice(p)} USDT"
+        if (editAlert != null) {
+            db.spinnerAlertCond.setSelection(editAlert.condition.ordinal)
+            db.spinnerRepeatMode.setSelection(editAlert.repeatMode.ordinal)
+            val targetStr = if (editAlert.condition == AlertCondition.SPIKE) {
+                FormatUtils.formatNum(editAlert.targetValue, 2).replace(",", "")
             } else {
-                "当前实时现价：等待行情推送..."
+                FormatUtils.formatPrice(editAlert.targetValue).replace(",", "")
+            }
+            db.etAlertTarget.setText(targetStr)
+            db.etAlertNote.setText(editAlert.note)
+            db.tvDialogTargetLabel.text =
+                if (editAlert.condition == AlertCondition.SPIKE) "1分钟涨跌幅阈值 (%)" else "目标点位 (USDT)"
+        }
+
+        var fetchJob: Job? = null
+        var autoFilledNewTarget = editAlert != null
+
+        fun refreshPriceBanner(allowRemoteFetch: Boolean) {
+            val raw = db.etAlertSymbol.text.toString().trim()
+            if (raw.isEmpty()) {
+                db.tvDialogLivePrice.text = "请输入币种"
+                db.tvDialogLiveChg.text = ""
+                return
+            }
+            val sym = FormatUtils.normalizeSymbol(raw)
+            val snap = repo.tickers.value[sym]
+            db.tvDialogFeedSource.text = repo.runtimeStatus.value.priceFeedSource
+
+            if (snap != null) {
+                db.tvDialogLivePrice.text = "${FormatUtils.formatPrice(snap.price)} USDT"
+                val sign = if (snap.changePercent24h >= 0) "+" else ""
+                db.tvDialogLiveChg.text = "$sign${String.format(Locale.US, "%.2f", snap.changePercent24h)}%"
+                val color = Color.parseColor(if (snap.changePercent24h >= 0) "#0ECB81" else "#F6465D")
+                db.tvDialogLivePrice.setTextColor(color)
+                db.tvDialogLiveChg.setTextColor(color)
+
+                if (!autoFilledNewTarget && db.etAlertTarget.text.isNullOrBlank()) {
+                    autoFilledNewTarget = true
+                    db.etAlertTarget.setText(FormatUtils.formatPrice(snap.price * 1.005).replace(",", ""))
+                }
+            } else {
+                db.tvDialogLivePrice.text = "正在拉取 $sym 现价..."
+                db.tvDialogLivePrice.setTextColor(Color.parseColor("#8A9BB5"))
+                db.tvDialogLiveChg.text = ""
+
+                if (allowRemoteFetch) {
+                    fetchJob?.cancel()
+                    fetchJob = lifecycleScope.launch {
+                        delay(350L)
+                        val fetched = BinancePriceWsClient.fetchSingleSymbolRest(sym)
+                        if (fetched != null) {
+                            repo.updateTickers(mapOf(sym to fetched))
+                            refreshPriceBanner(allowRemoteFetch = false)
+                        } else {
+                            db.tvDialogLivePrice.text = "暂未查到 $sym（请检查币种名或节点）"
+                            db.tvDialogLivePrice.setTextColor(Color.parseColor("#FCA5A5"))
+                        }
+                    }
+                }
             }
         }
 
@@ -419,22 +481,32 @@ class MainActivity : AppCompatActivity() {
             val sym = FormatUtils.normalizeSymbol(db.etAlertSymbol.text.toString())
             val cur = repo.getPrice(sym)
             if (cur == null) {
-                Toast.makeText(this, "尚未拿到 $sym 实时价，请手动输入目标价", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "正在拉取 $sym 实时价，请稍候 1 秒再试", Toast.LENGTH_SHORT).show()
+                refreshPriceBanner(allowRemoteFetch = true)
                 return
             }
             db.spinnerAlertCond.setSelection(if (pct >= 0) 0 else 1)
+            db.tvDialogTargetLabel.text = "目标点位 (USDT)"
             val target = cur * (1.0 + pct / 100.0)
             db.etAlertTarget.setText(FormatUtils.formatPrice(target).replace(",", ""))
         }
 
-        refreshPriceHint()
-        repo.getPrice(normSym)?.let { cur ->
-            db.etAlertTarget.setText(FormatUtils.formatPrice(cur * 1.005).replace(",", ""))
+        refreshPriceBanner(allowRemoteFetch = true)
+
+        db.etAlertSymbol.doAfterTextChanged {
+            refreshPriceBanner(allowRemoteFetch = true)
         }
 
+        var skipInitialCondSelection = true
         db.spinnerAlertCond.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 val cond = condList[pos]
+                if (skipInitialCondSelection) {
+                    skipInitialCondSelection = false
+                    db.tvDialogTargetLabel.text =
+                        if (cond == AlertCondition.SPIKE) "1分钟涨跌幅阈值 (%)" else "目标点位 (USDT)"
+                    return
+                }
                 if (cond == AlertCondition.SPIKE) {
                     db.tvDialogTargetLabel.text = "1分钟涨跌幅阈值 (%)"
                     db.etAlertTarget.setText("2.0")
@@ -451,10 +523,19 @@ class MainActivity : AppCompatActivity() {
         db.btnPctPlus05.setOnClickListener { applyPercent(0.5) }
         db.btnPctPlus2.setOnClickListener { applyPercent(2.0) }
 
-        AlertDialog.Builder(this)
-            .setTitle("新建价格点位预警")
+        val dialogLiveJob = lifecycleScope.launch {
+            repo.tickers.collect {
+                refreshPriceBanner(allowRemoteFetch = false)
+            }
+        }
+
+        val dialogTitle = if (editAlert != null) "编辑价格点位预警" else "新建价格点位预警"
+        val positiveText = if (editAlert != null) "保存修改并继续监听" else "保存并启动监听"
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(dialogTitle)
             .setView(db.root)
-            .setPositiveButton("保存并启动监听") { _, _ ->
+            .setPositiveButton(positiveText) { _, _ ->
                 val sym = FormatUtils.normalizeSymbol(db.etAlertSymbol.text.toString())
                 val target = db.etAlertTarget.text.toString().trim().toDoubleOrNull()
                 if (target == null || target <= 0.0) {
@@ -465,26 +546,48 @@ class MainActivity : AppCompatActivity() {
                 val repeat = repeatList[db.spinnerRepeatMode.selectedItemPosition]
                 val note = db.etAlertNote.text.toString().trim()
 
-                repo.addAlert(
-                    PriceAlert(
-                        id = System.currentTimeMillis(),
-                        symbol = sym,
-                        condition = cond,
-                        targetValue = target,
-                        note = note,
-                        enabled = true,
-                        triggered = false,
-                        repeatMode = repeat
+                if (editAlert != null) {
+                    repo.updateAlert(editAlert.id) {
+                        it.copy(
+                            symbol = sym,
+                            condition = cond,
+                            targetValue = target,
+                            note = note,
+                            enabled = true,
+                            triggered = false,
+                            repeatMode = repeat
+                        )
+                    }
+                    Toast.makeText(this, "已更新 $sym 盯盘预警", Toast.LENGTH_SHORT).show()
+                } else {
+                    repo.addAlert(
+                        PriceAlert(
+                            id = System.currentTimeMillis(),
+                            symbol = sym,
+                            condition = cond,
+                            targetValue = target,
+                            note = note,
+                            enabled = true,
+                            triggered = false,
+                            repeatMode = repeat
+                        )
                     )
-                )
+                    Toast.makeText(this, "已添加 $sym 盯盘预警", Toast.LENGTH_SHORT).show()
+                }
+
                 if (!repo.settings.value.monitoringEnabled) {
                     repo.updateSettings { it.copy(monitoringEnabled = true) }
                     MonitorForegroundService.start(this)
                 }
-                Toast.makeText(this, "已添加 $sym 盯盘预警", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+
+        dialog.setOnDismissListener {
+            dialogLiveJob.cancel()
+            fetchJob?.cancel()
+        }
+        dialog.show()
     }
 
     private fun setupTradersTab() {
@@ -503,6 +606,44 @@ class MainActivity : AppCompatActivity() {
         binding.switchTraderMonitor.setOnCheckedChangeListener { _, checked ->
             repo.updateSettings { it.copy(traderMonitorEnabled = checked) }
         }
+        binding.switchTraderErrorAlert.setOnCheckedChangeListener { _, checked ->
+            repo.updateSettings { it.copy(traderErrorAlertEnabled = checked) }
+        }
+
+        binding.btnPoll10.setOnClickListener { applyPollInterval(10) }
+        binding.btnPoll15.setOnClickListener { applyPollInterval(15) }
+        binding.btnPoll30.setOnClickListener { applyPollInterval(30) }
+        binding.btnPoll60.setOnClickListener { applyPollInterval(60) }
+        binding.btnApplyPollSec.setOnClickListener {
+            val sec = binding.etCustomPollSec.text.toString().trim().toIntOrNull()
+            if (sec == null || sec < 5 || sec > 300) {
+                Toast.makeText(this, "请输入 5 ~ 300 之间的秒数", Toast.LENGTH_SHORT).show()
+            } else {
+                applyPollInterval(sec)
+            }
+        }
+    }
+
+    private fun applyPollInterval(sec: Int) {
+        val clamped = sec.coerceIn(5, 300)
+        repo.updateSettings { it.copy(pollIntervalSec = clamped) }
+        renderPollIntervalUi(clamped)
+        Toast.makeText(this, "跟单轮询间隔已设为每 $clamped 秒查询 1 次", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderPollIntervalUi(sec: Int) {
+        binding.tvPollIntervalLabel.text = "当前 ${sec} 秒/次"
+        if (!binding.etCustomPollSec.hasFocus()) {
+            binding.etCustomPollSec.setText(sec.toString())
+        }
+        fun style(btn: TextView, active: Boolean) {
+            btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
+        }
+        style(binding.btnPoll10, sec == 10)
+        style(binding.btnPoll15, sec == 15)
+        style(binding.btnPoll30, sec == 30)
+        style(binding.btnPoll60, sec == 60)
     }
 
     private fun showAddTraderDialog() {
@@ -595,7 +736,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupMessagesTab() {
-        messageAdapter = LocalMessageAdapter { sym, mode -> jumpToCoinGlass(sym, mode) }
+        messageAdapter = LocalMessageAdapter { sym, mode ->
+            if (mode == "traders") {
+                binding.bottomNav.selectedItemId = R.id.nav_traders
+            } else {
+                jumpToCoinGlass(sym, mode)
+            }
+        }
         binding.rvMessages.layoutManager = LinearLayoutManager(this)
         binding.rvMessages.adapter = messageAdapter
 
@@ -648,6 +795,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnFilterPrice.setOnClickListener { setMsgFilter("price") }
         binding.btnFilterSpike.setOnClickListener { setMsgFilter("spike") }
         binding.btnFilterTrader.setOnClickListener { setMsgFilter("trader") }
+        binding.btnFilterError.setOnClickListener { setMsgFilter("error") }
     }
 
     private fun setMsgFilter(filter: String) {
@@ -660,6 +808,7 @@ class MainActivity : AppCompatActivity() {
         style(binding.btnFilterPrice, filter == "price")
         style(binding.btnFilterSpike, filter == "spike")
         style(binding.btnFilterTrader, filter == "trader")
+        style(binding.btnFilterError, filter == "error")
         renderFilteredMessages()
     }
 
@@ -717,6 +866,14 @@ class MainActivity : AppCompatActivity() {
                         binding.switchTraderMonitor.setOnCheckedChangeListener { _, checked ->
                             repo.updateSettings { it.copy(traderMonitorEnabled = checked) }
                         }
+
+                        binding.switchTraderErrorAlert.setOnCheckedChangeListener(null)
+                        binding.switchTraderErrorAlert.isChecked = s.traderErrorAlertEnabled
+                        binding.switchTraderErrorAlert.setOnCheckedChangeListener { _, checked ->
+                            repo.updateSettings { it.copy(traderErrorAlertEnabled = checked) }
+                        }
+
+                        renderPollIntervalUi(s.pollIntervalSec)
 
                         binding.switchSound.setOnCheckedChangeListener(null)
                         binding.switchSound.isChecked = s.soundEnabled
@@ -784,13 +941,19 @@ class MainActivity : AppCompatActivity() {
                         binding.tvServiceStatus.setTextColor(
                             Color.parseColor(if (st.serviceRunning) "#0ECB81" else "#8A9BB5")
                         )
-                        val wsTxt = if (st.wsConnected) "币安合约 WS 已连" else "币安合约 WS 重连中"
-                        binding.tvWsStatus.text = "$wsTxt · 最近更新 ${FormatUtils.formatTimeShort(st.lastWsTickAt)}"
+                        val feedTxt = st.priceFeedSource.ifBlank {
+                            if (st.wsConnected) "行情已连" else "正在连接行情..."
+                        }
+                        val tickSuffix = if (st.lastWsTickAt > 0L) {
+                            " · 最近更新 ${FormatUtils.formatTimeShort(st.lastWsTickAt)}"
+                        } else ""
+                        binding.tvWsStatus.text = "$feedTxt$tickSuffix"
 
                         val lastTraderTxt = if (st.lastPolledTrader.isNotBlank()) {
                             " · 刚查 ${st.lastPolledTrader} (${FormatUtils.formatTimeShort(st.lastTraderPollAt)})"
                         } else ""
-                        binding.tvTraderSyncStatus.text = "错峰轮询 #${st.traderPollCount}$lastTraderTxt"
+                        val pollSec = repo.settings.value.pollIntervalSec
+                        binding.tvTraderSyncStatus.text = "错峰轮询 #${st.traderPollCount} (每${pollSec}s)$lastTraderTxt"
 
                         binding.tvCookieStatus.text = if (st.hasBinanceCookie) {
                             "已同步币安登录态 Cookie · 稳定监听中"

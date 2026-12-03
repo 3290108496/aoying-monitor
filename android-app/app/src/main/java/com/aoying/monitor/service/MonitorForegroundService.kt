@@ -78,13 +78,18 @@ class MonitorForegroundService : Service() {
 
         if (traderLoopJob == null || traderLoopJob?.isActive != true) {
             traderLoopJob = serviceScope.launch {
+                var lastPollAttemptMs = 0L
                 while (isActive) {
                     val settings = repo.settings.value
+                    val intervalMs = settings.pollIntervalSec.coerceIn(5, 300) * 1000L
+                    val now = System.currentTimeMillis()
                     if (settings.monitoringEnabled && settings.traderMonitorEnabled) {
-                        copyTradeEngine.pollNextTrader()
+                        if (lastPollAttemptMs == 0L || now - lastPollAttemptMs >= intervalMs) {
+                            lastPollAttemptMs = now
+                            copyTradeEngine.pollNextTrader()
+                        }
                     }
-                    val waitSec = settings.pollIntervalSec.coerceIn(2, 60)
-                    delay(waitSec * 1000L)
+                    delay(1000L)
                 }
             }
         }
@@ -108,8 +113,8 @@ class MonitorForegroundService : Service() {
         val st = repo.runtimeStatus.value
         val activeAlerts = repo.alerts.value.count { it.enabled }
         val activeTraders = repo.traders.value.count { it.enabled }
-        val wsText = if (st.wsConnected) "WS已连" else "WS重连中"
-        return "$wsText · 监控 ${activeAlerts} 个点位 / ${activeTraders} 位博主"
+        val feed = st.priceFeedSource.ifBlank { if (st.wsConnected) "行情正常" else "连接中" }
+        return "$feed · 监控 ${activeAlerts} 点位 / ${activeTraders} 博主"
     }
 
     private fun stopAllAndFinish() {

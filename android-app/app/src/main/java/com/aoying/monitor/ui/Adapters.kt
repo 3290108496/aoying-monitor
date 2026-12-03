@@ -18,6 +18,7 @@ import com.aoying.monitor.model.TraderOrderItem
 class PriceAlertAdapter(
     private val onToggle: (PriceAlert, Boolean) -> Unit,
     private val onOpenChart: (String) -> Unit,
+    private val onEdit: (PriceAlert) -> Unit,
     private val onDelete: (PriceAlert) -> Unit
 ) : RecyclerView.Adapter<PriceAlertAdapter.VH>() {
 
@@ -38,7 +39,8 @@ class PriceAlertAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         val b = holder.binding
-        val cur = tickers[item.symbol]?.price
+        val ticker = tickers[item.symbol]
+        val cur = ticker?.price
 
         b.tvAlertSymbol.text = item.symbol
         val condStr = if (item.condition == AlertCondition.SPIKE) {
@@ -55,10 +57,14 @@ class PriceAlertAdapter(
             }
         )
 
-        b.tvAlertCurrentPrice.text = if (cur != null) {
-            "当前现价：${FormatUtils.formatPrice(cur)} USDT"
+        if (cur != null) {
+            b.tvAlertCurrentPrice.text = "当前现价：${FormatUtils.formatPrice(cur)} USDT"
+            b.tvAlertCurrentPrice.setTextColor(
+                Color.parseColor(if ((ticker.changePercent24h) >= 0.0) "#0ECB81" else "#F6465D")
+            )
         } else {
-            "当前现价：等待行情..."
+            b.tvAlertCurrentPrice.text = "当前现价：拉取中..."
+            b.tvAlertCurrentPrice.setTextColor(Color.parseColor("#CBD5E1"))
         }
 
         b.tvAlertDistance.text = when {
@@ -86,6 +92,7 @@ class PriceAlertAdapter(
         }
 
         b.btnAlertChart.setOnClickListener { onOpenChart(item.symbol) }
+        b.btnAlertEdit.setOnClickListener { onEdit(item) }
         b.btnAlertDelete.setOnClickListener { onDelete(item) }
     }
 
@@ -171,15 +178,18 @@ class LocalMessageAdapter(
 
         val stripColor = when (item.type) {
             "trader" -> "#0ECB81"
-            "spike" -> "#F6465D"
+            "error" -> "#F6465D"
+            "spike" -> "#F97316"
             else -> "#F0B90B"
         }
         b.viewMsgStrip.setBackgroundColor(Color.parseColor(stripColor))
         b.tvMsgTitle.text = if (item.unread) "● ${item.title}" else item.title
         b.tvMsgTime.text = FormatUtils.formatTimeFull(item.timestamp)
         b.tvMsgBody.text = item.body
+        val isError = item.type == "error" || item.cgMode == "traders"
+        b.btnMsgOpenChart.text = if (isError) "去熬鹰页排查↗" else "去 CoinGlass 看盘↗"
         b.btnMsgOpenChart.setOnClickListener {
-            onOpenChart(item.symbol, item.cgMode)
+            onOpenChart(item.symbol, if (isError) "traders" else item.cgMode)
         }
     }
 

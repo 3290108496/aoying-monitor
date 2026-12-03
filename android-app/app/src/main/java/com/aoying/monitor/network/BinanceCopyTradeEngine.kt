@@ -37,6 +37,7 @@ class BinanceCopyTradeEngine(
     private var roundRobinCursor = 0
     private var backoffUntilMs = 0L
     private var consecutiveErrors = 0
+    private var lastErrorAlertAtMs = 0L
 
     private data class BurstEntry(
         val trader: TraderConfig,
@@ -164,11 +165,13 @@ class BinanceCopyTradeEngine(
 
             consecutiveErrors = 0
             backoffUntilMs = 0L
+            lastErrorAlertAtMs = 0L
             repo.updateRuntimeStatus {
                 it.copy(
                     lastTraderPollAt = System.currentTimeMillis(),
                     lastPolledTrader = trader.name,
                     traderPollCount = it.traderPollCount + 1,
+                    consecutiveTraderErrors = 0,
                     traderError = "",
                     hasBinanceCookie = hasCookie
                 )
@@ -182,16 +185,48 @@ class BinanceCopyTradeEngine(
         } catch (e: Exception) {
             consecutiveErrors += 1
             val rawMsg = e.message ?: e.toString()
-            val isRateLimit = rawMsg.contains("429") || rawMsg.contains("忙") || rawMsg.contains("limit", ignoreCase = true)
+            val isRateLimit = rawMsg.contains("429") ||
+                rawMsg.contains("忙") ||
+                rawMsg.contains("limit", ignoreCase = true) ||
+                rawMsg.contains("busy", ignoreCase = true)
             if (isRateLimit) {
-                val cooldownSec = (15 * consecutiveErrors).coerceAtMost(60)
+                val cooldownSec = (30 * consecutiveErrors).coerceAtMost(120)
                 backoffUntilMs = System.currentTimeMillis() + cooldownSec * 1000L
             }
+            val displayErr = if (isRateLimit) {
+                "[${trader.name}] $rawMsg（已自动退避冷却，建议适当调大轮询间隔）"
+            } else {
+                "[${trader.name}] $rawMsg"
+            }
+
+            val now = System.currentTimeMillis()
+            val settings = repo.settings.value
+            val threshold = settings.traderErrorThreshold.coerceAtLeast(1)
+            val canAlertAgain = lastErrorAlertAtMs == 0L || (now - lastErrorAlertAtMs >= ERROR_ALERT_COOLDOWN_MS)
+
+            if (settings.traderErrorAlertEnabled && consecutiveErrors >= threshold && canAlertAgain) {
+                lastErrorAlertAtMs = now
+                AlertNotifier.dispatchAlert(
+                    context = context,
+                    type = "error",
+                    symbol = "BTCUSDT",
+                    title = "⚠️ 无法监视 ${trader.name} 跟单（连续失败 ${consecutiveErrors} 次）",
+                    body = buildString {
+                        append("最近报错：$rawMsg")
+                        append("\n当前轮询间隔：${settings.pollIntervalSec} 秒")
+                        append("\n排查建议：请适当调大跟单轮询间隔（推荐 15~30 秒），或点击「同步币安Cookie」刷新登录态，并确认代理节点稳定。")
+                        append("\n时间：${FormatUtils.formatTimeShort(now)}")
+                    },
+                    cgMode = "traders"
+                )
+            }
+
             repo.updateRuntimeStatus {
                 it.copy(
-                    lastTraderPollAt = System.currentTimeMillis(),
+                    lastTraderPollAt = now,
                     lastPolledTrader = trader.name,
-                    traderError = "[${trader.name}] $rawMsg",
+                    consecutiveTraderErrors = consecutiveErrors,
+                    traderError = displayErr,
                     hasBinanceCookie = hasCookie
                 )
             }
@@ -432,5 +467,6 @@ class BinanceCopyTradeEngine(
         private const val POSITIONS_URL =
             "https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/positions"
         private const val MAX_SEEN_KEYS = 300
+        private const val ERROR_ALERT_COOLDOWN_MS = 10 * 60_000L
     }
 }

@@ -94,8 +94,10 @@ data class LocalMessage(
 data class AppSettings(
     val monitoringEnabled: Boolean = true,
     val traderMonitorEnabled: Boolean = true,
-    val pollIntervalSec: Int = 5,
+    val pollIntervalSec: Int = 15,
     val mergeWindowSec: Int = 15,
+    val traderErrorAlertEnabled: Boolean = true,
+    val traderErrorThreshold: Int = 3,
     val vibrationMode: VibrationMode = VibrationMode.PULSE_5,
     val soundEnabled: Boolean = true
 )
@@ -103,10 +105,12 @@ data class AppSettings(
 data class MonitorRuntimeStatus(
     val serviceRunning: Boolean = false,
     val wsConnected: Boolean = false,
+    val priceFeedSource: String = "正在连接行情...",
     val lastWsTickAt: Long = 0L,
     val lastTraderPollAt: Long = 0L,
     val lastPolledTrader: String = "",
     val traderPollCount: Int = 0,
+    val consecutiveTraderErrors: Int = 0,
     val traderError: String = "",
     val hasBinanceCookie: Boolean = false
 )

@@ -171,6 +171,12 @@ object AlertNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val primaryActionLabel = if (type == "error" || cgMode == "traders") {
+            "去熬鹰页排查"
+        } else {
+            "直达 CoinGlass 看盘"
+        }
+
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notify_radar)
             .setContentTitle(title)
@@ -181,7 +187,7 @@ object AlertNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(openChartPending)
-            .addAction(0, "直达 CoinGlass 看盘", openChartPending)
+            .addAction(0, primaryActionLabel, openChartPending)
             .addAction(0, "停止震动", stopVibPending)
             .build()
 
