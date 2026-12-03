@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -34,10 +35,16 @@ class BinanceCopyTradeEngine(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    private val bncUuid: String = loadOrCreateBncUuid(context)
+
     private var roundRobinCursor = 0
     private var backoffUntilMs = 0L
+    private var orderHistorySoftCooldownUntilMs = 0L
     private var consecutiveErrors = 0
     private var lastErrorAlertAtMs = 0L
+
+    // Previous positions snapshot per traderId for position-diff fallback when order-history is busy
+    private val lastPositionSnapshots = ConcurrentHashMap<String, Map<String, TraderPosition>>()
 
     private data class BurstEntry(
         val trader: TraderConfig,
@@ -70,14 +77,20 @@ class BinanceCopyTradeEngine(
         val trader = activeTraders[roundRobinCursor % activeTraders.size]
         roundRobinCursor = (roundRobinCursor + 1) % activeTraders.size
 
-        pollSingleTrader(trader, allowPush = true)
+        pollSingleTrader(trader, allowPush = true, forceRefreshPositions = false)
     }
 
     suspend fun pollAllEnabledOnce() {
         val activeTraders = repo.traders.value.filter { it.enabled }
+        orderHistorySoftCooldownUntilMs = 0L
+        backoffUntilMs = 0L
         for ((idx, trader) in activeTraders.withIndex()) {
-            if (idx > 0) delay(800L)
-            pollSingleTrader(trader, allowPush = repo.settings.value.traderMonitorEnabled)
+            if (idx > 0) delay(900L)
+            pollSingleTrader(
+                trader,
+                allowPush = repo.settings.value.traderMonitorEnabled,
+                forceRefreshPositions = true
+            )
         }
     }
 
@@ -99,11 +112,17 @@ class BinanceCopyTradeEngine(
     private fun buildHeaders(portfolioId: String, cookieStr: String, cr00: String): Map<String, String> {
         val map = LinkedHashMap<String, String>()
         map["Content-Type"] = "application/json"
+        map["Accept"] = "*/*"
+        map["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.8"
         map["clienttype"] = "web"
         map["lang"] = "zh-CN"
+        map["bnc-uuid"] = bncUuid
         map["csrftoken"] = FormatUtils.md5Hex(cr00)
         map["Origin"] = "https://www.binance.com"
         map["Referer"] = "https://www.binance.com/zh-CN/copy-trading/lead-details/$portfolioId"
+        map["Sec-Fetch-Dest"] = "empty"
+        map["Sec-Fetch-Mode"] = "cors"
+        map["Sec-Fetch-Site"] = "same-origin"
         map["User-Agent"] =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         if (cookieStr.isNotBlank()) {
@@ -112,16 +131,33 @@ class BinanceCopyTradeEngine(
         return map
     }
 
-    private suspend fun pollSingleTrader(trader: TraderConfig, allowPush: Boolean) {
+    private fun isBusyOrRateLimitMessage(msg: String): Boolean {
+        return msg.contains("429") ||
+            msg.contains("忙") ||
+            msg.contains("limit", ignoreCase = true) ||
+            msg.contains("busy", ignoreCase = true)
+    }
+
+    private suspend fun pollSingleTrader(
+        trader: TraderConfig,
+        allowPush: Boolean,
+        forceRefreshPositions: Boolean
+    ) {
         val (cookieStr, cr00) = readBinanceCookies()
         val hasCookie = cr00.isNotBlank()
         val headers = buildHeaders(trader.id, cookieStr, cr00)
+        val prevState = repo.getTraderSyncState(trader.id)
+        val isFirstBaseline = !prevState.initialized
+        val now = System.currentTimeMillis()
+
+        // If order-history recently returned busy, monitor via positions-diff bucket directly during soft cooldown
+        if (!forceRefreshPositions && !isFirstBaseline && now < orderHistorySoftCooldownUntilMs) {
+            val fallbackOk = tryPositionDiffFallback(trader, headers, allowPush, hasCookie)
+            if (fallbackOk) return
+        }
 
         try {
-            val rawOrders = fetchOrderHistory(trader.id, headers)
-            val prevState = repo.getTraderSyncState(trader.id)
-            val isFirstBaseline = !prevState.initialized
-
+            val rawOrders = fetchOrderHistoryWithRetry(trader.id, headers, isFirstBaseline)
             val recentMapped = rawOrders.take(8).map { raw -> mapRawOrder(trader, raw) }
             val seenSet = LinkedHashSet<String>()
             if (!isFirstBaseline) seenSet.addAll(prevState.seenKeys)
@@ -157,14 +193,18 @@ class BinanceCopyTradeEngine(
             )
             repo.mergeRecentOrders(trader.id, recentMapped)
 
-            // Refresh open positions snapshot for CoinGlass overlay bar
-            val positions = fetchPositions(trader, headers)
-            if (positions != null) {
-                repo.updatePositionsForTrader(trader.id, positions)
+            // Only fetch positions when needed (baseline / new trade / manual refresh) -> cuts API traffic by 50%!
+            if (isFirstBaseline || forceRefreshPositions || newOrders.isNotEmpty() || !lastPositionSnapshots.containsKey(trader.id)) {
+                val positions = fetchPositions(trader, headers)
+                if (positions != null) {
+                    repo.updatePositionsForTrader(trader.id, positions)
+                    lastPositionSnapshots[trader.id] = positions.associateBy { "${it.symbol}|${it.positionSide}" }
+                }
             }
 
             consecutiveErrors = 0
             backoffUntilMs = 0L
+            orderHistorySoftCooldownUntilMs = 0L
             lastErrorAlertAtMs = 0L
             repo.updateRuntimeStatus {
                 it.copy(
@@ -183,29 +223,35 @@ class BinanceCopyTradeEngine(
                 }
             }
         } catch (e: Exception) {
-            consecutiveErrors += 1
             val rawMsg = e.message ?: e.toString()
-            val isRateLimit = rawMsg.contains("429") ||
-                rawMsg.contains("忙") ||
-                rawMsg.contains("limit", ignoreCase = true) ||
-                rawMsg.contains("busy", ignoreCase = true)
+            val isRateLimit = isBusyOrRateLimitMessage(rawMsg)
+
+            // When order-history is busy, immediately fall back to positions-diff bucket so monitoring stays alive!
             if (isRateLimit) {
-                val cooldownSec = (30 * consecutiveErrors).coerceAtMost(120)
+                orderHistorySoftCooldownUntilMs = System.currentTimeMillis() + 35_000L
+                val fallbackOk = tryPositionDiffFallback(trader, headers, allowPush, hasCookie)
+                if (fallbackOk) return
+            }
+
+            consecutiveErrors += 1
+            if (isRateLimit) {
+                val cooldownSec = (20 * consecutiveErrors).coerceAtMost(60)
                 backoffUntilMs = System.currentTimeMillis() + cooldownSec * 1000L
             }
             val displayErr = if (isRateLimit) {
-                "[${trader.name}] $rawMsg（已自动退避冷却，建议适当调大轮询间隔）"
+                "[${trader.name}] $rawMsg（建议点右上角「同步币安Cookie」登录切换独立额度）"
             } else {
                 "[${trader.name}] $rawMsg"
             }
 
-            val now = System.currentTimeMillis()
+            val errNow = System.currentTimeMillis()
             val settings = repo.settings.value
-            val threshold = settings.traderErrorThreshold.coerceAtLeast(1)
-            val canAlertAgain = lastErrorAlertAtMs == 0L || (now - lastErrorAlertAtMs >= ERROR_ALERT_COOLDOWN_MS)
+            val baseThreshold = settings.traderErrorThreshold.coerceAtLeast(1)
+            val effectiveThreshold = if (isRateLimit) maxOf(5, baseThreshold) else baseThreshold
+            val canAlertAgain = lastErrorAlertAtMs == 0L || (errNow - lastErrorAlertAtMs >= ERROR_ALERT_COOLDOWN_MS)
 
-            if (settings.traderErrorAlertEnabled && consecutiveErrors >= threshold && canAlertAgain) {
-                lastErrorAlertAtMs = now
+            if (settings.traderErrorAlertEnabled && consecutiveErrors >= effectiveThreshold && canAlertAgain) {
+                lastErrorAlertAtMs = errNow
                 AlertNotifier.dispatchAlert(
                     context = context,
                     type = "error",
@@ -214,8 +260,8 @@ class BinanceCopyTradeEngine(
                     body = buildString {
                         append("最近报错：$rawMsg")
                         append("\n当前轮询间隔：${settings.pollIntervalSec} 秒")
-                        append("\n排查建议：请适当调大跟单轮询间隔（推荐 15~30 秒），或点击「同步币安Cookie」刷新登录态，并确认代理节点稳定。")
-                        append("\n时间：${FormatUtils.formatTimeShort(now)}")
+                        append("\n排查建议：请点「同步币安Cookie」登录切换个人独立限流额度，或更换冷门代理节点。")
+                        append("\n时间：${FormatUtils.formatTimeShort(errNow)}")
                     },
                     cgMode = "traders"
                 )
@@ -223,13 +269,105 @@ class BinanceCopyTradeEngine(
 
             repo.updateRuntimeStatus {
                 it.copy(
-                    lastTraderPollAt = now,
+                    lastTraderPollAt = errNow,
                     lastPolledTrader = trader.name,
                     consecutiveTraderErrors = consecutiveErrors,
                     traderError = displayErr,
                     hasBinanceCookie = hasCookie
                 )
             }
+        }
+    }
+
+    private suspend fun fetchOrderHistoryWithRetry(
+        portfolioId: String,
+        headers: Map<String, String>,
+        isFirstBaseline: Boolean
+    ): List<JsonObject> {
+        return try {
+            fetchOrderHistory(portfolioId, headers, isFirstBaseline)
+        } catch (firstErr: Exception) {
+            val msg = firstErr.message ?: ""
+            if (isBusyOrRateLimitMessage(msg)) {
+                delay(2500L)
+                fetchOrderHistory(portfolioId, headers, isFirstBaseline)
+            } else {
+                throw firstErr
+            }
+        }
+    }
+
+    private fun tryPositionDiffFallback(
+        trader: TraderConfig,
+        headers: Map<String, String>,
+        allowPush: Boolean,
+        hasCookie: Boolean
+    ): Boolean {
+        val currentList = fetchPositions(trader, headers) ?: return false
+        val currentMap = currentList.associateBy { "${it.symbol}|${it.positionSide}" }
+        val prevMap = lastPositionSnapshots[trader.id]
+
+        repo.updatePositionsForTrader(trader.id, currentList)
+        lastPositionSnapshots[trader.id] = currentMap
+
+        if (allowPush && prevMap != null) {
+            diffAndNotifyPositions(trader, prevMap, currentMap)
+        }
+
+        consecutiveErrors = 0
+        backoffUntilMs = 0L
+        repo.updateRuntimeStatus {
+            it.copy(
+                lastTraderPollAt = System.currentTimeMillis(),
+                lastPolledTrader = "${trader.name}·持仓兜底",
+                traderPollCount = it.traderPollCount + 1,
+                consecutiveTraderErrors = 0,
+                traderError = "",
+                hasBinanceCookie = hasCookie
+            )
+        }
+        return true
+    }
+
+    private fun diffAndNotifyPositions(
+        trader: TraderConfig,
+        prevMap: Map<String, TraderPosition>,
+        currMap: Map<String, TraderPosition>
+    ) {
+        val allKeys = (prevMap.keys + currMap.keys).distinct()
+        for (key in allKeys) {
+            val oldPos = prevMap[key]
+            val newPos = currMap[key]
+            val oldAmt = oldPos?.positionAmount ?: 0.0
+            val newAmt = newPos?.positionAmount ?: 0.0
+            if (abs(newAmt - oldAmt) <= 1e-6) continue
+
+            val ref = newPos ?: oldPos ?: continue
+            val isShort = ref.positionSide.equals("SHORT", ignoreCase = true)
+            val badge = when {
+                oldAmt <= 1e-6 && newAmt > 0 -> if (isShort) "开空" else "开多"
+                newAmt <= 1e-6 && oldAmt > 0 -> if (isShort) "平空" else "平多"
+                newAmt > oldAmt -> if (isShort) "加空" else "加多"
+                else -> if (isShort) "减空" else "减多"
+            }
+
+            val delta = abs(newAmt - oldAmt)
+            val base = FormatUtils.extractBaseAsset(ref.symbol)
+            val title = "🦅 持仓监测 | ${trader.name} · 【$badge】${ref.symbol}"
+            val body = buildString {
+                append("变动数量：${FormatUtils.formatNum(delta, 4)} $base")
+                append("\n当前持仓：${FormatUtils.formatNum(newAmt, 4)} $base | 均价 ${FormatUtils.formatPrice(ref.entryPrice)} (${ref.leverage}x)")
+                append("\n说明：订单历史接口限流期间，已通过持仓差分自动捕获")
+                append("\n时间：${FormatUtils.formatTimeShort(System.currentTimeMillis())}")
+            }
+            AlertNotifier.dispatchAlert(
+                context = context,
+                type = "trader",
+                symbol = ref.symbol,
+                title = title,
+                body = body,
+                cgMode = "tv"
+            )
         }
     }
 
@@ -249,7 +387,6 @@ class BinanceCopyTradeEngine(
                 flushBurst(burstKey)
             }
             burstMap[burstKey] = entry
-            // Push first fill immediately for zero latency
             dispatchTraderNotification(order)
         } else {
             synchronized(existing) {
@@ -310,10 +447,15 @@ class BinanceCopyTradeEngine(
         )
     }
 
-    private fun fetchOrderHistory(portfolioId: String, headers: Map<String, String>): List<JsonObject> {
+    private fun fetchOrderHistory(
+        portfolioId: String,
+        headers: Map<String, String>,
+        isFirstBaseline: Boolean
+    ): List<JsonObject> {
         val now = System.currentTimeMillis()
-        val sevenDaysMs = 7L * 24 * 60 * 60 * 1000
-        val payload = """{"portfolioId":"$portfolioId","startTime":${now - sevenDaysMs},"endTime":${now + 60_000},"pageSize":10}"""
+        val windowMs = if (isFirstBaseline) 7L * 24 * 60 * 60 * 1000 else 24L * 60 * 60 * 1000
+        val pageSize = if (isFirstBaseline) 10 else 5
+        val payload = """{"portfolioId":"$portfolioId","startTime":${now - windowMs},"endTime":${now + 60_000},"pageSize":$pageSize}"""
         val reqBuilder = Request.Builder()
             .url(ORDER_HISTORY_URL)
             .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -321,10 +463,10 @@ class BinanceCopyTradeEngine(
 
         client.newCall(reqBuilder.build()).execute().use { resp ->
             if (resp.code == 202 || resp.code == 403) {
-                throw IllegalStateException("触发币安 WAF/登录拦截 (HTTP ${resp.code})，请点「同步币安登录态」")
+                throw IllegalStateException("触发币安 WAF/登录拦截 (HTTP ${resp.code})，请点「同步币安Cookie」")
             }
             if (resp.code == 429) {
-                throw IllegalStateException("币安接口限流 (HTTP 429)，已自动冷却")
+                throw IllegalStateException("币安接口限流 (HTTP 429)")
             }
             if (!resp.isSuccessful) {
                 throw IllegalStateException("接口 HTTP ${resp.code}")
@@ -358,6 +500,8 @@ class BinanceCopyTradeEngine(
                 if (!resp.isSuccessful) return null
                 val text = resp.body?.string().orEmpty()
                 val root = JsonParser.parseString(text).asJsonObject
+                val code = root.get("code")?.asString
+                if (!code.isNullOrEmpty() && code != "000000") return null
                 val dataEl = root.get("data") ?: return emptyList()
                 val arr = when {
                     dataEl.isJsonArray -> dataEl.asJsonArray
@@ -468,5 +612,14 @@ class BinanceCopyTradeEngine(
             "https://www.binance.com/bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/positions"
         private const val MAX_SEEN_KEYS = 300
         private const val ERROR_ALERT_COOLDOWN_MS = 10 * 60_000L
+
+        private fun loadOrCreateBncUuid(context: Context): String {
+            val prefs = context.applicationContext.getSharedPreferences("aoying_device_prefs", Context.MODE_PRIVATE)
+            val existing = prefs.getString("bnc_uuid", null)
+            if (!existing.isNullOrBlank()) return existing
+            val created = UUID.randomUUID().toString()
+            prefs.edit().putString("bnc_uuid", created).apply()
+            return created
+        }
     }
 }

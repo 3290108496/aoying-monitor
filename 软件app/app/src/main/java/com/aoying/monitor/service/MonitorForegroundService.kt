@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 class MonitorForegroundService : Service() {
 
@@ -78,15 +79,20 @@ class MonitorForegroundService : Service() {
 
         if (traderLoopJob == null || traderLoopJob?.isActive != true) {
             traderLoopJob = serviceScope.launch {
-                var lastPollAttemptMs = 0L
+                var nextPollAtMs = 0L
                 while (isActive) {
                     val settings = repo.settings.value
-                    val intervalMs = settings.pollIntervalSec.coerceIn(5, 300) * 1000L
+                    val baseMs = settings.pollIntervalSec.coerceIn(5, 300) * 1000L
                     val now = System.currentTimeMillis()
                     if (settings.monitoringEnabled && settings.traderMonitorEnabled) {
-                        if (lastPollAttemptMs == 0L || now - lastPollAttemptMs >= intervalMs) {
-                            lastPollAttemptMs = now
+                        if (nextPollAtMs == 0L || now >= nextPollAtMs) {
                             copyTradeEngine.pollNextTrader()
+                            // ±15% random jitter prevents robotic cadence detection
+                            val jitterFactor = Random.nextDouble(0.85, 1.15)
+                            nextPollAtMs = System.currentTimeMillis() + (baseMs * jitterFactor).toLong()
+                        } else if (nextPollAtMs - now > (baseMs * 1.25).toLong()) {
+                            // If user shortened pollIntervalSec, apply promptly
+                            nextPollAtMs = now + baseMs
                         }
                     }
                     delay(1000L)
