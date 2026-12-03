@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_chart"
+        android:icon="@drawable/ic_tab_chart"
+        android:title="看盘" />
+    <item
+        android:id="@+id/nav_alerts"
+        android:icon="@drawable/ic_tab_alerts"
+        android:title="盯盘" />
+    <item
+        android:id="@+id/nav_traders"
+        android:icon="@drawable/ic_tab_traders"
+        android:title="熬鹰" />
+    <item
+        android:id="@+id/nav_messages"
+        android:icon="@drawable/ic_tab_messages"
+        android:title="消息" />
+</menu>

@@ -24,19 +24,23 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Build Debug APK
+      - name: Stage project to ASCII path and Build Debug APK
         run: |
-          if [ -f "android-app/build.gradle.kts" ]; then
-            APP_DIR="android-app"
+          if [ -f "软件app/build.gradle.kts" ]; then
+            SRC_DIR="软件app"
+          elif [ -f "android-app/build.gradle.kts" ]; then
+            SRC_DIR="android-app"
           else
-            APP_DIR="."
+            SRC_DIR="."
           fi
-          echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
-          gradle -p "$APP_DIR" assembleDebug --no-daemon --stacktrace
+          rm -rf /tmp/aoying-build
+          mkdir -p /tmp/aoying-build
+          cp -a "$SRC_DIR"/. /tmp/aoying-build/
+          gradle -p /tmp/aoying-build assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: aoying-monitor-debug-apk
-          path: ${{ env.APP_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          path: /tmp/aoying-build/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30

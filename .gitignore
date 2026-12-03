@@ -2,6 +2,10 @@ android-app/.gradle/
 android-app/build/
 android-app/app/build/
 android-app/local.properties
+软件app/.gradle/
+软件app/build/
+软件app/app/build/
+软件app/local.properties
 *.iml
 .idea/
 .DS_Store
