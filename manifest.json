@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "熬鹰盯盘 - 币安跟单异动监测",
+  "version": "1.0.0",
+  "description": "后台静默监测币安带单员最新操作记录，支持一键启停、防拆单刷屏、WAF自动续期与飞书秒级卡片推送。",
+  "permissions": [
+    "background",
+    "storage",
+    "alarms",
+    "offscreen",
+    "cookies",
+    "tabs",
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "https://www.binance.com/*",
+    "https://*.binance.com/*",
+    "https://open.feishu.cn/*",
+    "https://open.larksuite.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "熬鹰开平单监测 (点击开启/关闭)",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>币安带单多博主盯盘</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <span id="statusDot" class="dot dot-off"></span>
+          <div>
+            <h1>币安跟单异动监测</h1>
+            <p id="subStatus" class="sub">当前已暂停</p>
+          </div>
+        </div>
+        <span id="loginBadge" class="pill pill-muted">检测登录态...</span>
+      </header>
+
+      <button id="toggleBtn" class="master-btn btn-off" type="button">
+        <span class="btn-icon">▶</span>
+        <span id="toggleText">一键开启监测</span>
+      </button>
+
+      <section class="metrics">
+        <div class="metric-item">
+          <span class="label">最近同步</span>
+          <strong id="lastPollTime">-</strong>
+        </div>
+        <div class="metric-item">
+          <span class="label">累计轮询</span>
+          <strong id="pollCount">0</strong>
+        </div>
+        <div class="metric-item">
+          <span class="label">异常计数</span>
+          <strong id="errorCount">0</strong>
+        </div>
+      </section>
+
+      <div id="errorBanner" class="error-banner hidden"></div>
+
+      <!-- 多博主管理卡片 -->
+      <section class="card">
+        <div class="section-head">
+          <h2>监测博主列表 (<span id="activeCount">0</span>/<span id="totalCount">0</span> 开启)</h2>
+          <span id="cycleHint" class="hint-pill">错峰防限流</span>
+        </div>
+
+        <ul id="tradersList" class="traders-list"></ul>
+
+        <div class="add-trader-row">
+          <input id="newTraderName" type="text" placeholder="备注名 (如: 某巨鲸)" />
+          <input id="newTraderId" type="text" placeholder="粘贴币安带单链接或 ID" />
+          <button id="addTraderBtn" class="btn-add" type="button">+ 添加</button>
+        </div>
+      </section>
+
+      <!-- 通知与轮询参数 -->
+      <form id="configForm" class="card">
+        <label class="field">
+          <span>飞书机器人 Webhook URL</span>
+          <input
+            id="feishuWebhook"
+            type="url"
+            placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+          />
+        </label>
+
+        <label class="field">
+          <span>飞书签名密钥 Secret（未开启签名校验可留空）</span>
+          <input id="feishuSecret" type="password" placeholder="可选，留空则不签名" />
+        </label>
+
+        <div class="row-2">
+          <label class="field">
+            <span>单次请求间隔 (秒)</span>
+            <input id="pollIntervalSec" type="number" min="2" max="60" value="5" />
+          </label>
+          <label class="field">
+            <span>拆单合并窗口 (秒, 0=不合并)</span>
+            <input id="mergeWindowSec" type="number" min="0" max="120" value="15" />
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="autoRenewWaf" type="checkbox" checked />
+          <span>触发币安 WAF 202/403 时自动后台闪刷续期</span>
+        </label>
+
+        <div class="actions">
+          <button id="saveBtn" class="btn-primary" type="submit">保存配置</button>
+          <button id="testFeishuBtn" class="btn-secondary" type="button">测飞书推送</button>
+          <button id="manualPollBtn" class="btn-secondary" type="button">全部拉取</button>
+        </div>
+        <p id="toast" class="toast"></p>
+      </form>
+
+      <!-- 全博主最新操作汇总 -->
+      <section class="card orders-card">
+        <div class="section-head">
+          <h2>最新操作汇总（按时间倒序）</h2>
+          <span id="lastPolledTag" class="hint-pill">-</span>
+        </div>
+        <ul id="ordersList" class="orders-list">
+          <li class="empty">暂无数据，点击「全部拉取」或一键开启监测</li>
+        </ul>
+      </section>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

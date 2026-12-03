@@ -1,0 +1,1914 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>熬鹰盯盘 Android App — 可视化交互原型</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      :root {
+        --bg: #0b0e14;
+        --panel: #131823;
+        --panel-2: #1a2232;
+        --border: #253047;
+        --text: #e6edf7;
+        --muted: #8a9bb5;
+        --green: #0ecb81;
+        --red: #f6465d;
+        --amber: #f0b90b;
+        --blue: #3b82f6;
+        --purple: #8b5cf6;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+          "Microsoft YaHei", sans-serif;
+        background: radial-gradient(circle at 20% 10%, #152038 0%, #090c12 60%);
+        color: var(--text);
+        min-height: 100vh;
+        padding: 20px;
+      }
+      .workspace {
+        max-width: 1220px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: 410px 1fr;
+        gap: 28px;
+        align-items: start;
+      }
+      @media (max-width: 960px) {
+        .workspace {
+          grid-template-columns: 1fr;
+          justify-items: center;
+        }
+      }
+
+      /* Phone Shell */
+      .phone-wrap {
+        position: sticky;
+        top: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .phone {
+        width: 390px;
+        height: 810px;
+        background: #0d1119;
+        border-radius: 42px;
+        border: 8px solid #1e2636;
+        box-shadow:
+          0 25px 70px rgba(0, 0, 0, 0.75),
+          0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+      }
+      .phone.vibrating {
+        animation: phoneShake 0.16s linear infinite;
+        box-shadow:
+          0 25px 70px rgba(0, 0, 0, 0.75),
+          0 0 32px rgba(240, 185, 11, 0.55);
+      }
+      @keyframes phoneShake {
+        0% { transform: translate(0, 0) rotate(0deg); }
+        25% { transform: translate(-4px, 1px) rotate(-0.6deg); }
+        50% { transform: translate(4px, -1px) rotate(0.6deg); }
+        75% { transform: translate(-3px, -1px) rotate(-0.4deg); }
+        100% { transform: translate(3px, 1px) rotate(0.4deg); }
+      }
+
+      /* Android Status Bar */
+      .status-bar {
+        height: 32px;
+        padding: 0 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 12px;
+        color: #cbd5e1;
+        background: #0a0e16;
+        flex-shrink: 0;
+        user-select: none;
+      }
+      .status-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+      }
+      .fg-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 8px var(--green);
+      }
+      .status-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      /* Android Heads-Up Notification Banner */
+      .heads-up {
+        position: absolute;
+        top: 36px;
+        left: 10px;
+        right: 10px;
+        z-index: 60;
+        background: linear-gradient(135deg, #1b2436, #141a28);
+        border: 1px solid rgba(240, 185, 11, 0.65);
+        border-radius: 16px;
+        padding: 12px 14px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+        transform: translateY(-150%);
+        opacity: 0;
+        transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.2s;
+      }
+      .heads-up.show {
+        transform: translateY(0);
+        opacity: 1;
+      }
+      .hu-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+        color: var(--amber);
+        margin-bottom: 4px;
+      }
+      .hu-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+        margin-bottom: 3px;
+      }
+      .hu-body {
+        font-size: 12px;
+        color: #cbd5e1;
+        line-height: 1.45;
+      }
+      .hu-actions {
+        margin-top: 9px;
+        display: flex;
+        gap: 8px;
+      }
+      .hu-btn {
+        border: none;
+        border-radius: 8px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .hu-btn-primary {
+        background: var(--amber);
+        color: #111827;
+      }
+      .hu-btn-ghost {
+        background: rgba(255, 255, 255, 0.1);
+        color: #e2e8f0;
+      }
+
+      /* Screen Container */
+      .screen {
+        flex: 1;
+        overflow-y: auto;
+        overflow-x: hidden;
+        background: #0d1119;
+        position: relative;
+      }
+      .screen::-webkit-scrollbar {
+        width: 4px;
+      }
+      .screen::-webkit-scrollbar-thumb {
+        background: #27324a;
+        border-radius: 4px;
+      }
+      .tab-pane {
+        display: none;
+        min-height: 100%;
+        padding-bottom: 14px;
+      }
+      .tab-pane.active {
+        display: block;
+      }
+
+      /* Bottom Nav */
+      .bottom-nav {
+        height: 62px;
+        background: #0a0e16;
+        border-top: 1px solid #1e283b;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        flex-shrink: 0;
+      }
+      .nav-item {
+        background: none;
+        border: none;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        font-size: 11px;
+        cursor: pointer;
+        position: relative;
+      }
+      .nav-item .ico {
+        font-size: 18px;
+        line-height: 1;
+      }
+      .nav-item.active {
+        color: var(--amber);
+        font-weight: 600;
+      }
+      .nav-badge {
+        position: absolute;
+        top: 6px;
+        right: 22px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 4px;
+        border-radius: 99px;
+        background: var(--red);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+        display: none;
+        align-items: center;
+        justify-content: center;
+      }
+      .nav-badge.show {
+        display: flex;
+      }
+
+      /* Shared Mobile UI Components */
+      .m-header {
+        padding: 12px 14px 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #1b2436;
+        background: #101622;
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      .m-title {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .pill {
+        font-size: 11px;
+        padding: 3px 8px;
+        border-radius: 99px;
+        font-weight: 600;
+      }
+      .pill-green {
+        background: rgba(14, 203, 129, 0.14);
+        color: var(--green);
+        border: 1px solid rgba(14, 203, 129, 0.35);
+      }
+      .pill-amber {
+        background: rgba(240, 185, 11, 0.14);
+        color: var(--amber);
+        border: 1px solid rgba(240, 185, 11, 0.35);
+      }
+      .pill-red {
+        background: rgba(246, 70, 93, 0.14);
+        color: var(--red);
+        border: 1px solid rgba(246, 70, 93, 0.35);
+      }
+      .pill-blue {
+        background: rgba(59, 130, 246, 0.15);
+        color: #60a5fa;
+        border: 1px solid rgba(59, 130, 246, 0.35);
+      }
+
+      /* Tab 1: CoinGlass WebView */
+      .cg-urlbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 7px 10px;
+        background: #121826;
+        border-bottom: 1px solid #1e293d;
+        font-size: 11px;
+      }
+      .cg-url {
+        flex: 1;
+        background: #0a0f18;
+        border: 1px solid #243047;
+        border-radius: 7px;
+        padding: 4px 8px;
+        color: #93c5fd;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .btn-quick-alert {
+        background: var(--amber);
+        color: #111827;
+        border: none;
+        border-radius: 7px;
+        padding: 5px 9px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .coin-strip {
+        display: flex;
+        gap: 6px;
+        padding: 8px 10px;
+        overflow-x: auto;
+        background: #0f1420;
+        border-bottom: 1px solid #1a2335;
+      }
+      .coin-strip::-webkit-scrollbar {
+        display: none;
+      }
+      .coin-chip {
+        border: 1px solid #253149;
+        background: #141c2c;
+        color: #cbd5e1;
+        border-radius: 8px;
+        padding: 4px 9px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .coin-chip.active {
+        border-color: var(--amber);
+        background: rgba(240, 185, 11, 0.16);
+        color: var(--amber);
+      }
+      .cg-modes {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        padding: 8px 10px 6px;
+      }
+      .cg-mode-btn {
+        background: #141b29;
+        border: 1px solid #232f45;
+        color: var(--muted);
+        border-radius: 7px;
+        padding: 5px 4px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .cg-mode-btn.active {
+        color: #fff;
+        border-color: #3b82f6;
+        background: rgba(59, 130, 246, 0.16);
+        font-weight: 600;
+      }
+      .price-hero {
+        padding: 8px 12px;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+      .price-main {
+        font-size: 24px;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+      }
+      .price-chg {
+        font-size: 12px;
+        font-weight: 700;
+        margin-left: 6px;
+      }
+      .trader-overlay-bar {
+        margin: 0 10px 8px;
+        padding: 7px 10px;
+        border-radius: 9px;
+        background: linear-gradient(90deg, rgba(14, 203, 129, 0.14), rgba(59, 130, 246, 0.08));
+        border: 1px solid rgba(14, 203, 129, 0.32);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11px;
+      }
+      .chart-box {
+        margin: 0 10px;
+        border-radius: 10px;
+        border: 1px solid #1f2a40;
+        background: #0a0e16;
+        overflow: hidden;
+        position: relative;
+      }
+      #klineCanvas {
+        display: block;
+        width: 100%;
+        height: 290px;
+      }
+      .cg-metrics-row {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin: 8px 10px;
+      }
+      .cg-mini-card {
+        background: #131a27;
+        border: 1px solid #212c42;
+        border-radius: 9px;
+        padding: 8px;
+      }
+      .cg-mini-card .k {
+        font-size: 10px;
+        color: var(--muted);
+      }
+      .cg-mini-card .v {
+        font-size: 13px;
+        font-weight: 700;
+        margin-top: 2px;
+        font-variant-numeric: tabular-nums;
+      }
+      .cg-active-alerts {
+        margin: 8px 10px 0;
+        background: #121927;
+        border: 1px solid #202c43;
+        border-radius: 10px;
+        padding: 9px 10px;
+      }
+      .cg-active-alerts .hd {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+
+      /* Tab 2: Alerts */
+      .section-pad {
+        padding: 10px 12px;
+      }
+      .service-banner {
+        background: linear-gradient(135deg, rgba(14, 203, 129, 0.14), rgba(14, 203, 129, 0.04));
+        border: 1px solid rgba(14, 203, 129, 0.35);
+        border-radius: 12px;
+        padding: 10px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+      }
+      .service-banner .st-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--green);
+      }
+      .service-banner .st-sub {
+        font-size: 11px;
+        color: #94a3b8;
+        margin-top: 2px;
+      }
+      .alert-card {
+        background: #131a27;
+        border: 1px solid #222e46;
+        border-radius: 12px;
+        padding: 11px 12px;
+        margin-bottom: 9px;
+      }
+      .alert-card.triggered {
+        border-color: rgba(240, 185, 11, 0.7);
+        background: rgba(240, 185, 11, 0.07);
+      }
+      .alert-card.off {
+        opacity: 0.55;
+      }
+      .ac-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .ac-sym {
+        font-size: 14px;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .ac-prices {
+        margin-top: 6px;
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        color: #cbd5e1;
+        font-variant-numeric: tabular-nums;
+      }
+      .ac-bar {
+        height: 4px;
+        background: #1e293b;
+        border-radius: 99px;
+        margin: 7px 0;
+        overflow: hidden;
+      }
+      .ac-bar > i {
+        display: block;
+        height: 100%;
+        border-radius: 99px;
+        background: var(--amber);
+      }
+      .ac-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .mini-btn {
+        background: #1c263a;
+        border: 1px solid #2c3a57;
+        color: #dbeafe;
+        border-radius: 6px;
+        padding: 3px 8px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .mini-btn.danger {
+        color: #fca5a5;
+        border-color: rgba(246, 70, 93, 0.35);
+      }
+
+      /* Toggle Switch */
+      .switch {
+        position: relative;
+        width: 36px;
+        height: 20px;
+        display: inline-block;
+      }
+      .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+      .slider {
+        position: absolute;
+        inset: 0;
+        background: #2b374f;
+        border-radius: 99px;
+        cursor: pointer;
+        transition: 0.2s;
+      }
+      .slider:before {
+        content: "";
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        left: 3px;
+        top: 3px;
+        background: #fff;
+        border-radius: 50%;
+        transition: 0.2s;
+      }
+      .switch input:checked + .slider {
+        background: var(--green);
+      }
+      .switch input:checked + .slider:before {
+        transform: translateX(16px);
+      }
+
+      /* Tab 3: Traders */
+      .trader-card {
+        background: #131a27;
+        border: 1px solid #222e46;
+        border-radius: 12px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .order-card {
+        background: #121825;
+        border: 1px solid #202c43;
+        border-radius: 10px;
+        padding: 10px 11px;
+        margin-bottom: 8px;
+      }
+
+      /* Tab 4: Messages */
+      .filter-row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 10px;
+        overflow-x: auto;
+      }
+      .msg-card {
+        background: #131a27;
+        border: 1px solid #222e46;
+        border-left: 3px solid var(--amber);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+      }
+      .msg-card.type-trader {
+        border-left-color: var(--green);
+      }
+      .msg-card.type-spike {
+        border-left-color: var(--red);
+      }
+      .msg-head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 4px;
+      }
+      .msg-body {
+        font-size: 12px;
+        color: #cbd5e1;
+        line-height: 1.5;
+      }
+      .msg-foot {
+        margin-top: 7px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .setting-box {
+        background: #121825;
+        border: 1px solid #202c43;
+        border-radius: 12px;
+        padding: 11px 12px;
+        margin-top: 12px;
+      }
+      .setting-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 7px 0;
+        border-bottom: 1px solid #1b2436;
+        font-size: 12px;
+      }
+      .setting-row:last-child {
+        border-bottom: none;
+      }
+
+      /* Modal inside Phone */
+      .modal-mask {
+        position: absolute;
+        inset: 0;
+        background: rgba(5, 8, 15, 0.78);
+        z-index: 50;
+        display: none;
+        align-items: flex-end;
+      }
+      .modal-mask.open {
+        display: flex;
+      }
+      .modal-sheet {
+        width: 100%;
+        background: #141c2b;
+        border-top: 1px solid #2c3b58;
+        border-radius: 20px 20px 0 0;
+        padding: 16px 14px 20px;
+      }
+      .modal-sheet h3 {
+        font-size: 15px;
+        margin-bottom: 12px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .f-group {
+        margin-bottom: 10px;
+      }
+      .f-group label {
+        display: block;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      .f-input, .f-select {
+        width: 100%;
+        background: #0b1019;
+        border: 1px solid #2a3752;
+        border-radius: 8px;
+        color: #fff;
+        padding: 8px 10px;
+        font-size: 13px;
+      }
+      .pct-row {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .pct-btn {
+        background: #1b2538;
+        border: 1px solid #2b3a55;
+        color: #cbd5e1;
+        border-radius: 6px;
+        padding: 5px;
+        font-size: 11px;
+        cursor: pointer;
+      }
+      .btn-full {
+        width: 100%;
+        border: none;
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        background: var(--amber);
+        color: #111827;
+        margin-top: 6px;
+      }
+
+      /* Right Control & Spec Panel */
+      .side-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px 20px;
+      }
+      .card h2 {
+        font-size: 17px;
+        margin-bottom: 6px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .card p.desc {
+        font-size: 13px;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+      .sim-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .sim-btn {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 11px;
+        padding: 12px;
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.15s, transform 0.1s;
+      }
+      .sim-btn:hover {
+        border-color: var(--amber);
+      }
+      .sim-btn:active {
+        transform: scale(0.98);
+      }
+      .sim-btn strong {
+        display: block;
+        font-size: 13px;
+        margin-bottom: 3px;
+      }
+      .sim-btn span {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .spec-list {
+        list-style: none;
+        margin-top: 12px;
+        display: grid;
+        gap: 10px;
+      }
+      .spec-list li {
+        background: #0f1420;
+        border: 1px solid #202c43;
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 12.5px;
+        line-height: 1.55;
+      }
+      .spec-list li b {
+        color: var(--amber);
+      }
+      .code-pill {
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 11px;
+        background: #1c2538;
+        color: #93c5fd;
+        padding: 1px 6px;
+        border-radius: 5px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="workspace">
+      <!-- Left: Android App Interactive Simulator -->
+      <div class="phone-wrap">
+        <div id="phone" class="phone">
+          <!-- Status Bar -->
+          <div class="status-bar">
+            <div class="status-left">
+              <span id="clockText">22:35</span>
+              <span class="fg-dot" title="ForegroundService 运行中"></span>
+              <span style="font-size:10px;color:#0ecb81">盯盘保活中</span>
+            </div>
+            <div class="status-right">
+              <span>WS 38ms</span>
+              <span>5G</span>
+              <span>🔋 89%</span>
+            </div>
+          </div>
+
+          <!-- Android Heads-Up Local Notification Banner -->
+          <div id="headsUp" class="heads-up">
+            <div class="hu-top">
+              <span id="huChannel">🔔 熬鹰盯盘 · 强震动告警</span>
+              <span id="huTime">刚刚</span>
+            </div>
+            <div id="huTitle" class="hu-title">BTCUSDT 突破目标价 96,000</div>
+            <div id="huBody" class="hu-body">最新价 96,042.5 USDT | 手机已触发闹钟级脉冲震动</div>
+            <div class="hu-actions">
+              <button id="huViewBtn" class="hu-btn hu-btn-primary" type="button">直达 CoinGlass 看盘</button>
+              <button id="huStopBtn" class="hu-btn hu-btn-ghost" type="button">停止震动</button>
+            </div>
+          </div>
+
+          <!-- Active App Screen -->
+          <div class="screen">
+            <!-- TAB 1: CoinGlass WebView -->
+            <div id="tab-chart" class="tab-pane active">
+              <div class="cg-urlbar">
+                <div id="cgUrlText" class="cg-url">coinglass.com/zh/tv/Binance_BTCUSDT</div>
+                <button id="quickAddFromChart" class="btn-quick-alert" type="button">+ 盯当前币</button>
+              </div>
+
+              <div id="coinStrip" class="coin-strip"></div>
+
+              <div class="cg-modes">
+                <button class="cg-mode-btn active" data-mode="tv" type="button">📈 SuperChart K线</button>
+                <button class="cg-mode-btn" data-mode="heatmap" type="button">🔥 爆仓热力图</button>
+                <button class="cg-mode-btn" data-mode="overview" type="button">📊 盘口数据</button>
+              </div>
+
+              <div class="price-hero">
+                <div>
+                  <span id="heroSymbol" style="font-size:12px;color:#8a9bb5;display:block">BINANCE: BTCUSDT 永续</span>
+                  <span id="heroPrice" class="price-main" style="color:#0ecb81">95,420.5</span>
+                  <span id="heroChg" class="price-chg" style="color:#0ecb81">+2.34%</span>
+                </div>
+                <span class="pill pill-green">CoinGlass 网页直连</span>
+              </div>
+
+              <!-- Trader Position Overlay on top of CoinGlass WebView -->
+              <div id="traderOverlayBar" class="trader-overlay-bar">
+                <span>🦅 <b>熬鹰资本</b> 持多 12.5 BTC @ 94,180 (20x)</span>
+                <span style="color:#0ecb81;font-weight:700">+$15,506</span>
+              </div>
+
+              <div class="chart-box">
+                <canvas id="klineCanvas" width="354" height="290"></canvas>
+              </div>
+
+              <div class="cg-metrics-row">
+                <div class="cg-mini-card">
+                  <div class="k">全网资金费率</div>
+                  <div id="mFunding" class="v" style="color:#0ecb81">+0.0124%</div>
+                </div>
+                <div class="cg-mini-card">
+                  <div class="k">24H 持仓量 OI</div>
+                  <div id="mOi" class="v">$62.4B <span style="color:#0ecb81;font-size:10px">+3.1%</span></div>
+                </div>
+                <div class="cg-mini-card">
+                  <div class="k">1H 全网爆仓</div>
+                  <div id="mLiq" class="v" style="color:#f6465d">$18.2M</div>
+                </div>
+              </div>
+
+              <div class="cg-active-alerts">
+                <div class="hd">
+                  <span>当前币种已设点位线（已在 K 线标注）</span>
+                  <button class="mini-btn" id="openModalFromChart2" type="button">+ 新增</button>
+                </div>
+                <div id="chartSymbolAlerts"></div>
+              </div>
+            </div>
+
+            <!-- TAB 2: Price Alerts -->
+            <div id="tab-alerts" class="tab-pane">
+              <div class="m-header">
+                <span class="m-title">价格点位盯盘</span>
+                <button id="openAlertModalBtn" class="btn-quick-alert" type="button">+ 新建点位</button>
+              </div>
+              <div class="section-pad">
+                <div class="service-banner">
+                  <div>
+                    <div class="st-title">● 后台实时盯盘已保活</div>
+                    <div class="st-sub">币安合约 WS 毫秒推送 · 息屏震动不断连</div>
+                  </div>
+                  <label class="switch">
+                    <input id="masterAlertSwitch" type="checkbox" checked />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+                <div id="alertsContainer"></div>
+              </div>
+            </div>
+
+            <!-- TAB 3: AoYing Traders -->
+            <div id="tab-traders" class="tab-pane">
+              <div class="m-header">
+                <span class="m-title">熬鹰多博主跟单</span>
+                <span class="pill pill-green">Cookie已同步</span>
+              </div>
+              <div class="section-pad">
+                <div class="service-banner" style="background:rgba(59,130,246,0.1);border-color:rgba(59,130,246,0.35)">
+                  <div>
+                    <div class="st-title" style="color:#60a5fa">错峰轮询运行中 (每 5s)</div>
+                    <div class="st-sub">内置币安登录态同步 · 异动本地强震动</div>
+                  </div>
+                  <button class="mini-btn" id="mockAddTraderBtn" type="button">+ 博主</button>
+                </div>
+
+                <div id="tradersContainer"></div>
+
+                <div style="font-size:12px;color:#8a9bb5;margin:12px 0 8px;display:flex;justify-content:space-between">
+                  <span>最新开平单动态（点币种直达 CoinGlass）</span>
+                  <span>拆单自动合并</span>
+                </div>
+                <div id="ordersContainer"></div>
+              </div>
+            </div>
+
+            <!-- TAB 4: Local Message Center & Vibration Settings -->
+            <div id="tab-messages" class="tab-pane">
+              <div class="m-header">
+                <span class="m-title">本地消息中心</span>
+                <button id="clearUnreadBtn" class="mini-btn" type="button">全部已读</button>
+              </div>
+              <div class="section-pad">
+                <div class="filter-row">
+                  <button class="coin-chip active" data-filter="all" type="button">全部</button>
+                  <button class="coin-chip" data-filter="price" type="button">🎯 点位触发</button>
+                  <button class="coin-chip" data-filter="spike" type="button">⚡ 插针异动</button>
+                  <button class="coin-chip" data-filter="trader" type="button">🦅 熬鹰跟单</button>
+                </div>
+
+                <div id="messagesContainer"></div>
+
+                <div class="setting-box">
+                  <div style="font-size:13px;font-weight:700;margin-bottom:6px">本地通知与手机震动策略</div>
+                  <div class="setting-row">
+                    <span>震动强度波形</span>
+                    <select id="vibModeSelect" class="f-select" style="width:auto;padding:4px 8px;font-size:11px">
+                      <option value="pulse5">强脉冲连震 5 次</option>
+                      <option value="alarm">闹钟级持续震动(需手动停)</option>
+                      <option value="short3">短促提醒 3 次</option>
+                    </select>
+                  </div>
+                  <div class="setting-row">
+                    <span>同时播放警报提示音</span>
+                    <label class="switch">
+                      <input id="soundToggle" type="checkbox" checked />
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                  <div class="setting-row">
+                    <span>锁屏弹窗 + 忽略电池优化</span>
+                    <span class="pill pill-green">已授权</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Navigation -->
+          <nav class="bottom-nav">
+            <button class="nav-item active" data-tab="chart" type="button">
+              <span class="ico">📈</span>
+              <span>看盘</span>
+            </button>
+            <button class="nav-item" data-tab="alerts" type="button">
+              <span class="ico">🎯</span>
+              <span>盯盘</span>
+            </button>
+            <button class="nav-item" data-tab="traders" type="button">
+              <span class="ico">🦅</span>
+              <span>熬鹰</span>
+            </button>
+            <button class="nav-item" data-tab="messages" type="button">
+              <span class="ico">🔔</span>
+              <span>消息</span>
+              <span id="msgBadge" class="nav-badge show">2</span>
+            </button>
+          </nav>
+
+          <!-- Add Alert Bottom Sheet Modal -->
+          <div id="alertModal" class="modal-mask">
+            <div class="modal-sheet">
+              <h3>
+                <span>新建价格点位预警</span>
+                <button id="closeAlertModal" class="mini-btn" type="button">关闭</button>
+              </h3>
+              <div class="f-group">
+                <label>合约币种</label>
+                <select id="mSymbol" class="f-select">
+                  <option value="BTCUSDT">BTCUSDT (比特币永续)</option>
+                  <option value="ETHUSDT">ETHUSDT (以太坊永续)</option>
+                  <option value="SOLUSDT">SOLUSDT (Solana永续)</option>
+                  <option value="DOGEUSDT">DOGEUSDT (狗狗币永续)</option>
+                  <option value="PEPEUSDT">PEPEUSDT (PEPE永续)</option>
+                </select>
+              </div>
+              <div class="f-group">
+                <label>触发条件</label>
+                <select id="mCond" class="f-select">
+                  <option value="GTE">价格上涨突破 ≥ 目标点位</option>
+                  <option value="LTE">价格下跌跌破 ≤ 目标点位</option>
+                  <option value="SPIKE">1分钟插针异动 ≥ 涨跌幅(%)</option>
+                </select>
+              </div>
+              <div class="f-group">
+                <label id="mTargetLabel">目标点位 (USDT) — 当前现价: <b id="mCurPrice">-</b></label>
+                <input id="mTarget" class="f-input" type="number" step="any" />
+                <div class="pct-row">
+                  <button class="pct-btn" data-pct="-2" type="button">-2%</button>
+                  <button class="pct-btn" data-pct="-0.5" type="button">-0.5%</button>
+                  <button class="pct-btn" data-pct="0.5" type="button">+0.5%</button>
+                  <button class="pct-btn" data-pct="2" type="button">+2%</button>
+                </div>
+              </div>
+              <div class="f-group">
+                <label>提醒备注（会直接显示在手机通知和软件消息里）</label>
+                <input id="mNote" class="f-input" type="text" placeholder="如：关键压力位，看是否假突破" />
+              </div>
+              <button id="saveAlertBtn" class="btn-full" type="button">保存并立即启动监听</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Interactive Control & Android Tech Spec -->
+      <div class="side-panel">
+        <div class="card">
+          <h2>📱 熬鹰盯盘 Android App — 交互原型演示</h2>
+          <p class="desc">
+            左侧手机完全可点：可切 4 个底部 Tab、切换币种与 CoinGlass 视图、点 <b>+ 盯当前币</b> 新建真实生效的价格点位。
+            下方按钮可直接模拟<b>价格触达 / 插针 / 熬鹰开单</b>，体验手机本地通知横幅、强震动动画与一键跳转 CoinGlass K线。
+          </p>
+
+          <div class="sim-grid">
+            <button id="simPriceHit" class="sim-btn" type="button">
+              <strong>🎯 模拟点位触发（BTC 突破 96,000）</strong>
+              <span>拉升 BTC 触达预警线 → 本地弹窗 + 手机强震动 + 写入消息流</span>
+            </button>
+            <button id="simSpikeHit" class="sim-btn" type="button">
+              <strong>⚡ 模拟插针异动（SOL 1分钟暴跌）</strong>
+              <span>触发短时波动雷达 → 强震提醒 + 通知栏一键进 SOL 爆仓图</span>
+            </button>
+            <button id="simTraderHit" class="sim-btn" type="button">
+              <strong>🦅 模拟熬鹰资本开新单（ETH 开空）</strong>
+              <span>原 Chrome 插件逻辑移植 → 本地消息通知 + 震动 + K线悬浮对照</span>
+            </button>
+            <button id="simVibOnly" class="sim-btn" type="button">
+              <strong>📳 测试震动 + 警报音</strong>
+              <span>按「消息」页选中的震动波形触发手机实体震动模拟</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>🛠️ 确认原型后，在 <span class="code-pill">android-app/</span> 落地的原生实现</h2>
+          <ul class="spec-list">
+            <li>
+              <b>1. CoinGlass 网页直连（原生 WebView）：</b>
+              直接加载 <span class="code-pill">https://www.coinglass.com/zh/tv/Binance_{SYMBOL}</span> 与爆仓热力图页，开启 <span class="code-pill">CookieManager</span> 持久化登录态；原生顶栏实时读取当前币种，点 <b>+ 盯当前币</b> 自动带入现价设点位。
+            </li>
+            <li>
+              <b>2. 零费用毫秒级盯盘（ForegroundService + Binance WS）：</b>
+              前台保活服务维护 <span class="code-pill">wss://fstream.binance.com/stream</span>，息屏不断连，同时把实时价格和已设点位同步展示在 App 内（无需买 CoinGlass 付费 API）。
+            </li>
+            <li>
+              <b>3. 纯本地强通知 + 手机震动（不依赖飞书）：</b>
+              触发瞬间调用 <span class="code-pill">VibratorManager / VibrationEffect.createWaveform</span> 强震 + <span class="code-pill">IMPORTANCE_HIGH / CATEGORY_ALARM</span> 锁屏横幅通知 + 可选铃声；所有触发详情自动落库到 App 的「消息」Tab 随时回看。
+            </li>
+            <li>
+              <b>4. 熬鹰多博主跟单完整迁移：</b>
+              保留原 [background.js](file:///c:/Users/huangdebin/Desktop/%E7%9B%91%E6%B5%8B%E7%86%AC%E9%B9%B0/background.js) 的错峰轮询、拆单合并与 MD5 <span class="code-pill">cr00 → csrftoken</span> 算法，新增内置币安登录页自动复用 Cookie，并在 CoinGlass K 线页顶部悬浮显示博主当前持仓均价。
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const state = {
+        activeTab: "chart",
+        currentSymbol: "BTCUSDT",
+        cgMode: "tv",
+        msgFilter: "all",
+        unreadCount: 2,
+        vibTimer: null,
+        huTimer: null,
+        lastHuSymbol: "BTCUSDT",
+        prices: {
+          BTCUSDT: { price: 95420.5, chg: 2.34, funding: "+0.0124%", oi: "$62.4B +3.1%", liq: "$18.2M", dec: 1 },
+          ETHUSDT: { price: 3348.2, chg: -0.86, funding: "+0.0091%", oi: "$24.8B -1.2%", liq: "$9.4M", dec: 2 },
+          SOLUSDT: { price: 218.65, chg: 4.12, funding: "+0.0185%", oi: "$6.9B +5.8%", liq: "$4.7M", dec: 2 },
+          DOGEUSDT: { price: 0.3842, chg: 1.95, funding: "+0.0210%", oi: "$3.4B +2.4%", liq: "$2.1M", dec: 4 },
+          PEPEUSDT: { price: 0.00001942, chg: -3.15, funding: "+0.0150%", oi: "$1.1B -2.8%", liq: "$1.6M", dec: 8 }
+        },
+        candles: {},
+        alerts: [
+          {
+            id: 1,
+            symbol: "BTCUSDT",
+            cond: "GTE",
+            target: 96000,
+            note: "前高阻力位，突破看放量情况",
+            enabled: true,
+            triggered: false,
+            repeat: "单次"
+          },
+          {
+            id: 2,
+            symbol: "BTCUSDT",
+            cond: "LTE",
+            target: 93800,
+            note: "回踩熬鹰成本区附近",
+            enabled: true,
+            triggered: false,
+            repeat: "冷却5分"
+          },
+          {
+            id: 3,
+            symbol: "ETHUSDT",
+            cond: "LTE",
+            target: 3280,
+            note: "跌破日内支撑，注意止损",
+            enabled: true,
+            triggered: false,
+            repeat: "单次"
+          },
+          {
+            id: 4,
+            symbol: "SOLUSDT",
+            cond: "SPIKE",
+            target: 2.0,
+            note: "1分钟插针超 2% 立即震醒",
+            enabled: true,
+            triggered: false,
+            repeat: "冷却3分"
+          }
+        ],
+        traders: [
+          { id: "5075281354358777856", name: "熬鹰资本", enabled: true, pos: "BTCUSDT 持多 12.5 @ 94,180 (20x)", upnl: "+$15,506" },
+          { id: "4291008239481122334", name: "趋势巨鲸_02", enabled: true, pos: "SOLUSDT 持多 850 @ 211.4 (10x)", upnl: "+$6,162" }
+        ],
+        orders: [
+          { trader: "熬鹰资本", symbol: "BTCUSDT", badge: "开多", color: "green", price: 94180, qty: 12.5, notional: "1,177,250 U", time: "21:48:12" },
+          { trader: "熬鹰资本", symbol: "ETHUSDT", badge: "平多", color: "blue", price: 3392.4, qty: 140, notional: "474,936 U", pnl: "+14,280 U", time: "20:15:06" },
+          { trader: "趋势巨鲸_02", symbol: "SOLUSDT", badge: "开多", color: "green", price: 211.4, qty: 850, notional: "179,690 U", time: "19:33:41" }
+        ],
+        messages: [
+          {
+            id: 101,
+            type: "price",
+            symbol: "BTCUSDT",
+            title: "🎯 点位触发 · BTCUSDT 跌破 94,000",
+            body: "触发现价 93,985.0 USDT（目标 ≤ 94,000）\n备注：回踩支撑观察买盘\n动作：已强震 5 次 + 通知栏弹窗",
+            time: "21:46:08",
+            unread: true
+          },
+          {
+            id: 102,
+            type: "trader",
+            symbol: "BTCUSDT",
+            title: "🦅 熬鹰资本 · 【开多】BTCUSDT",
+            body: "成交均价 94,180.0 | 数量 12.5 BTC | 总额 117.7万 U\n操作后持仓：12.5 BTC (20x)\n动作：已本地提醒 + 脉冲震动",
+            time: "21:48:14",
+            unread: true
+          }
+        ]
+      };
+
+      // Generate initial mock candles per symbol
+      for (const [sym, info] of Object.entries(state.prices)) {
+        const arr = [];
+        let p = info.price * 0.985;
+        for (let i = 0; i < 38; i++) {
+          const open = p;
+          const delta = (Math.random() - 0.47) * info.price * 0.0038;
+          const close = Math.max(info.price * 0.9, open + delta);
+          const high = Math.max(open, close) + Math.random() * info.price * 0.0018;
+          const low = Math.min(open, close) - Math.random() * info.price * 0.0018;
+          arr.push({ open, high, low, close, vol: 20 + Math.random() * 80 });
+          p = close;
+        }
+        arr[arr.length - 1].close = info.price;
+        state.candles[sym] = arr;
+      }
+
+      function fmtPrice(sym, val) {
+        const dec = state.prices[sym]?.dec ?? 2;
+        return Number(val).toLocaleString("en-US", {
+          minimumFractionDigits: dec,
+          maximumFractionDigits: dec
+        });
+      }
+
+      function nowHMS() {
+        const d = new Date();
+        return d.toTimeString().slice(0, 8);
+      }
+
+      function playAlertBeep() {
+        if (!document.getElementById("soundToggle").checked) return;
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          [0, 0.18, 0.36].forEach((offset) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(880, ctx.currentTime + offset);
+            gain.gain.setValueAtTime(0.08, ctx.currentTime + offset);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.14);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + offset);
+            osc.stop(ctx.currentTime + offset + 0.15);
+          });
+        } catch {}
+      }
+
+      function triggerVibrationAndBanner({ channel, title, body, symbol, msgType }) {
+        const phone = document.getElementById("phone");
+        const mode = document.getElementById("vibModeSelect").value;
+        const duration = mode === "alarm" ? 6000 : mode === "pulse5" ? 2400 : 1200;
+
+        phone.classList.add("vibrating");
+        if (navigator.vibrate) {
+          navigator.vibrate(mode === "alarm" ? [500, 200, 500, 200, 500, 200, 500] : [350, 150, 350, 150, 350]);
+        }
+        playAlertBeep();
+
+        clearTimeout(state.vibTimer);
+        state.vibTimer = setTimeout(() => phone.classList.remove("vibrating"), duration);
+
+        // Heads-up notification
+        state.lastHuSymbol = symbol || state.currentSymbol;
+        document.getElementById("huChannel").textContent = channel;
+        document.getElementById("huTime").textContent = "刚刚";
+        document.getElementById("huTitle").textContent = title;
+        document.getElementById("huBody").textContent = body;
+        const hu = document.getElementById("headsUp");
+        hu.classList.add("show");
+        clearTimeout(state.huTimer);
+        state.huTimer = setTimeout(() => hu.classList.remove("show"), 6500);
+
+        // Save to local message center
+        if (msgType) {
+          state.messages.unshift({
+            id: Date.now(),
+            type: msgType,
+            symbol: state.lastHuSymbol,
+            title,
+            body,
+            time: nowHMS(),
+            unread: true
+          });
+          state.unreadCount += 1;
+          renderMessages();
+          updateBadge();
+        }
+      }
+
+      function stopVibration() {
+        document.getElementById("phone").classList.remove("vibrating");
+        document.getElementById("headsUp").classList.remove("show");
+        clearTimeout(state.vibTimer);
+        if (navigator.vibrate) navigator.vibrate(0);
+      }
+
+      function updateBadge() {
+        const b = document.getElementById("msgBadge");
+        b.textContent = String(state.unreadCount);
+        b.classList.toggle("show", state.unreadCount > 0);
+      }
+
+      function switchTab(tab) {
+        state.activeTab = tab;
+        document.querySelectorAll(".tab-pane").forEach((el) => el.classList.remove("active"));
+        document.getElementById(`tab-${tab}`).classList.add("active");
+        document.querySelectorAll(".nav-item").forEach((el) => {
+          el.classList.toggle("active", el.dataset.tab === tab);
+        });
+        if (tab === "chart") drawChart();
+      }
+
+      function jumpToChart(symbol, mode) {
+        if (symbol && state.prices[symbol]) state.currentSymbol = symbol;
+        if (mode) state.cgMode = mode;
+        switchTab("chart");
+        renderChartHeader();
+        drawChart();
+      }
+
+      function renderCoinStrip() {
+        const box = document.getElementById("coinStrip");
+        box.innerHTML = "";
+        Object.keys(state.prices).forEach((sym) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `coin-chip ${sym === state.currentSymbol ? "active" : ""}`;
+          btn.textContent = `${sym.replace("USDT", "")} ${fmtPrice(sym, state.prices[sym].price)}`;
+          btn.onclick = () => {
+            state.currentSymbol = sym;
+            renderChartHeader();
+            drawChart();
+          };
+          box.appendChild(btn);
+        });
+      }
+
+      function renderChartHeader() {
+        const sym = state.currentSymbol;
+        const base = sym.replace("USDT", "");
+        const info = state.prices[sym];
+        const urlMap = {
+          tv: `coinglass.com/zh/tv/Binance_${sym}`,
+          heatmap: `coinglass.com/zh/pro/futures/LiquidationHeatMap?coin=${base}`,
+          overview: `coinglass.com/zh/currencies/${base}`
+        };
+        document.getElementById("cgUrlText").textContent = urlMap[state.cgMode];
+        document.getElementById("heroSymbol").textContent = `BINANCE: ${sym} 永续`;
+        const pEl = document.getElementById("heroPrice");
+        pEl.textContent = fmtPrice(sym, info.price);
+        pEl.style.color = info.chg >= 0 ? "#0ecb81" : "#f6465d";
+        const cEl = document.getElementById("heroChg");
+        cEl.textContent = `${info.chg >= 0 ? "+" : ""}${info.chg.toFixed(2)}%`;
+        cEl.style.color = info.chg >= 0 ? "#0ecb81" : "#f6465d";
+
+        document.getElementById("mFunding").textContent = info.funding;
+        document.getElementById("mOi").textContent = info.oi;
+        document.getElementById("mLiq").textContent = info.liq;
+
+        document.querySelectorAll(".cg-mode-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.mode === state.cgMode);
+        });
+
+        const overlay = document.getElementById("traderOverlayBar");
+        if (sym === "BTCUSDT") {
+          overlay.style.display = "flex";
+          overlay.innerHTML = `<span>🦅 <b>熬鹰资本</b> 持多 12.5 BTC @ 94,180 (20x)</span><span style="color:#0ecb81;font-weight:700">+$${Math.round((info.price - 94180) * 12.5).toLocaleString()}</span>`;
+        } else if (sym === "SOLUSDT") {
+          overlay.style.display = "flex";
+          overlay.innerHTML = `<span>🦅 <b>趋势巨鲸_02</b> 持多 850 SOL @ 211.4 (10x)</span><span style="color:#0ecb81;font-weight:700">+$${Math.round((info.price - 211.4) * 850).toLocaleString()}</span>`;
+        } else {
+          overlay.style.display = "flex";
+          overlay.innerHTML = `<span style="color:#8a9bb5">🦅 监控博主当前在 ${sym} 暂无公开持仓</span><span style="color:#60a5fa">实时监控中</span>`;
+        }
+
+        // Symbol-specific alerts under chart
+        const symAlerts = state.alerts.filter((a) => a.symbol === sym);
+        const box = document.getElementById("chartSymbolAlerts");
+        if (!symAlerts.length) {
+          box.innerHTML = `<div style="font-size:11px;color:#64748b">暂未给 ${sym} 设点位，点上方「+ 盯当前币」快速添加</div>`;
+        } else {
+          box.innerHTML = symAlerts
+            .map((a) => {
+              const condText = a.cond === "GTE" ? `突破 ≥ ${fmtPrice(sym, a.target)}` : a.cond === "LTE" ? `跌破 ≤ ${fmtPrice(sym, a.target)}` : `1m插针 ≥ ${a.target}%`;
+              return `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:11px;border-top:1px solid #1b2436">
+                <span><b style="color:#f0b90b">${condText}</b> · ${a.note || "点位提醒"}</span>
+                <span style="color:${a.enabled ? "#0ecb81" : "#64748b"}">${a.triggered ? "已触发" : a.enabled ? "监听中" : "暂停"}</span>
+              </div>`;
+            })
+            .join("");
+        }
+
+        renderCoinStrip();
+      }
+
+      function drawChart() {
+        const canvas = document.getElementById("klineCanvas");
+        const ctx = canvas.getContext("2d");
+        const W = canvas.width;
+        const H = canvas.height;
+        const sym = state.currentSymbol;
+        const candles = state.candles[sym] || [];
+        const curPrice = state.prices[sym].price;
+
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = "#0a0e16";
+        ctx.fillRect(0, 0, W, H);
+
+        // Collect min/max including alert lines
+        const symAlerts = state.alerts.filter((a) => a.symbol === sym && a.enabled && a.cond !== "SPIKE");
+        let minP = Infinity;
+        let maxP = -Infinity;
+        candles.forEach((c) => {
+          if (c.low < minP) minP = c.low;
+          if (c.high > maxP) maxP = c.high;
+        });
+        symAlerts.forEach((a) => {
+          if (a.target < minP) minP = a.target;
+          if (a.target > maxP) maxP = a.target;
+        });
+        const pad = (maxP - minP) * 0.14 || curPrice * 0.01;
+        minP -= pad;
+        maxP += pad;
+
+        const chartRight = W - 64;
+        const chartTop = 14;
+        const chartBottom = H - 36;
+        const toY = (p) => chartTop + ((maxP - p) / (maxP - minP)) * (chartBottom - chartTop);
+
+        // If Heatmap mode: draw CoinGlass-style liquidation bands behind candles
+        if (state.cgMode === "heatmap") {
+          const bands = [
+            { p: curPrice * 1.008, color: "rgba(250, 204, 21, 0.34)", h: 14, label: "$84M 空单清算带" },
+            { p: curPrice * 1.015, color: "rgba(34, 211, 238, 0.25)", h: 10, label: "" },
+            { p: curPrice * 0.991, color: "rgba(250, 204, 21, 0.38)", h: 16, label: "$112M 多单清算带" },
+            { p: curPrice * 0.984, color: "rgba(168, 85, 247, 0.25)", h: 12, label: "" }
+          ];
+          bands.forEach((b) => {
+            const y = toY(b.p);
+            const g = ctx.createLinearGradient(0, y - b.h / 2, 0, y + b.h / 2);
+            g.addColorStop(0, "transparent");
+            g.addColorStop(0.5, b.color);
+            g.addColorStop(1, "transparent");
+            ctx.fillStyle = g;
+            ctx.fillRect(0, y - b.h / 2, chartRight, b.h);
+            if (b.label) {
+              ctx.fillStyle = "#fde047";
+              ctx.font = "10px sans-serif";
+              ctx.fillText(b.label, 8, y + 3);
+            }
+          });
+        }
+
+        // Horizontal grid & right Y-axis labels
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.1)";
+        ctx.lineWidth = 1;
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.fillStyle = "#64748b";
+        for (let i = 0; i <= 4; i++) {
+          const y = chartTop + ((chartBottom - chartTop) / 4) * i;
+          const p = maxP - ((maxP - minP) / 4) * i;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(chartRight, y);
+          ctx.stroke();
+          ctx.fillText(fmtPrice(sym, p), chartRight + 4, y + 3);
+        }
+
+        // Candles + Volume
+        const step = chartRight / candles.length;
+        const cw = Math.max(3, step * 0.62);
+        candles.forEach((c, idx) => {
+          const x = idx * step + step / 2;
+          const up = c.close >= c.open;
+          const color = up ? "#0ecb81" : "#f6465d";
+          ctx.strokeStyle = color;
+          ctx.fillStyle = color;
+
+          // Wick
+          ctx.beginPath();
+          ctx.moveTo(x, toY(c.high));
+          ctx.lineTo(x, toY(c.low));
+          ctx.stroke();
+
+          // Body
+          const y1 = toY(Math.max(c.open, c.close));
+          const y2 = toY(Math.min(c.open, c.close));
+          ctx.fillRect(x - cw / 2, y1, cw, Math.max(1.5, y2 - y1));
+
+          // Volume bar
+          const vh = (c.vol / 100) * 26;
+          ctx.fillStyle = up ? "rgba(14,203,129,0.28)" : "rgba(246,70,93,0.28)";
+          ctx.fillRect(x - cw / 2, H - vh - 2, cw, vh);
+        });
+
+        // Alert Trigger Lines
+        symAlerts.forEach((a) => {
+          const y = toY(a.target);
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = "#f0b90b";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(chartRight, y);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.fillStyle = "rgba(240, 185, 11, 0.92)";
+          ctx.fillRect(chartRight + 2, y - 8, 60, 15);
+          ctx.fillStyle = "#111827";
+          ctx.font = "bold 9.5px ui-monospace, monospace";
+          ctx.fillText(fmtPrice(sym, a.target), chartRight + 5, y + 3);
+
+          ctx.fillStyle = "rgba(240, 185, 11, 0.2)";
+          ctx.fillRect(6, y - 14, 112, 13);
+          ctx.fillStyle = "#f0b90b";
+          ctx.font = "10px sans-serif";
+          ctx.fillText(`🔔 ${a.cond === "GTE" ? "突破" : "跌破"} ${fmtPrice(sym, a.target)}`, 9, y - 4);
+        });
+
+        // Current Live Price Line
+        const curY = toY(curPrice);
+        ctx.save();
+        ctx.setLineDash([2, 2]);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.moveTo(0, curY);
+        ctx.lineTo(chartRight, curY);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = "#0284c7";
+        ctx.fillRect(chartRight + 2, curY - 8, 60, 16);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 9.5px ui-monospace, monospace";
+        ctx.fillText(fmtPrice(sym, curPrice), chartRight + 5, curY + 3);
+
+        // Watermark
+        ctx.fillStyle = "rgba(255,255,255,0.16)";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText(
+          state.cgMode === "heatmap" ? "CoinGlass 爆仓热力图 WebView" : "CoinGlass SuperChart · 15m",
+          8,
+          16
+        );
+      }
+
+      function renderAlerts() {
+        const box = document.getElementById("alertsContainer");
+        if (!state.alerts.length) {
+          box.innerHTML = `<div style="text-align:center;padding:30px 10px;color:#64748b;font-size:12px">暂无盯盘点位，点右上角「+ 新建点位」</div>`;
+          return;
+        }
+        box.innerHTML = state.alerts
+          .map((a) => {
+            const cur = state.prices[a.symbol]?.price || 0;
+            const isSpike = a.cond === "SPIKE";
+            const diffPct = isSpike ? 0 : ((a.target - cur) / cur) * 100;
+            const progress = isSpike ? 35 : Math.max(8, Math.min(100, 100 - Math.abs(diffPct) * 22));
+            const condBadge =
+              a.cond === "GTE"
+                ? `<span class="pill pill-green">突破 ≥ ${fmtPrice(a.symbol, a.target)}</span>`
+                : a.cond === "LTE"
+                  ? `<span class="pill pill-red">跌破 ≤ ${fmtPrice(a.symbol, a.target)}</span>`
+                  : `<span class="pill pill-amber">1m插针 ≥ ${a.target}%</span>`;
+
+            return `<div class="alert-card ${a.triggered ? "triggered" : ""} ${a.enabled ? "" : "off"}">
+              <div class="ac-top">
+                <div class="ac-sym">${a.symbol} ${condBadge}</div>
+                <label class="switch">
+                  <input type="checkbox" ${a.enabled ? "checked" : ""} onchange="window.toggleAlert(${a.id})" />
+                  <span class="slider"></span>
+                </label>
+              </div>
+              <div class="ac-prices">
+                <span>当前现价: <b>${fmtPrice(a.symbol, cur)}</b></span>
+                <span>${isSpike ? "1m 振幅监控中" : `距目标: ${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(2)}%`}</span>
+              </div>
+              <div class="ac-bar"><i style="width:${progress}%"></i></div>
+              <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px">📝 ${a.note || "无备注"}</div>
+              <div class="ac-foot">
+                <span>📳 强震动 · ${a.repeat}${a.triggered ? " · ✅已触发" : ""}</span>
+                <div style="display:flex;gap:6px">
+                  <button class="mini-btn" onclick="window.jumpFromList('${a.symbol}')">看盘↗</button>
+                  <button class="mini-btn danger" onclick="window.deleteAlert(${a.id})">删</button>
+                </div>
+              </div>
+            </div>`;
+          })
+          .join("");
+      }
+
+      function renderTraders() {
+        document.getElementById("tradersContainer").innerHTML = state.traders
+          .map(
+            (t) => `<div class="trader-card">
+              <div>
+                <div style="font-size:13px;font-weight:700">${t.name} <span style="font-size:10px;color:#64748b">#${t.id.slice(-4)}</span></div>
+                <div style="font-size:11px;color:#94a3b8;margin-top:3px">${t.pos}</div>
+                <div style="font-size:11px;color:#0ecb81;font-weight:700;margin-top:2px">浮盈 ${t.upnl}</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" ${t.enabled ? "checked" : ""} onchange="window.toggleTrader('${t.id}')" />
+                <span class="slider"></span>
+              </label>
+            </div>`
+          )
+          .join("");
+
+        document.getElementById("ordersContainer").innerHTML = state.orders
+          .map(
+            (o) => `<div class="order-card">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div>
+                  <span class="pill pill-${o.color === "green" ? "green" : o.color === "red" ? "red" : "blue"}">${o.badge}</span>
+                  <b style="font-size:13px;margin-left:4px">${o.symbol}</b>
+                  <span style="font-size:11px;color:#94a3b8;margin-left:4px">${o.trader}</span>
+                </div>
+                <button class="mini-btn" onclick="window.jumpFromList('${o.symbol}')">CoinGlass↗</button>
+              </div>
+              <div style="font-size:11px;color:#cbd5e1;margin-top:6px">
+                均价 <b>${fmtPrice(o.symbol, o.price)}</b> | 数量 ${o.qty} | 总额 ${o.notional}
+                ${o.pnl ? `<span style="color:#0ecb81;margin-left:6px">盈亏 ${o.pnl}</span>` : ""}
+              </div>
+              <div style="font-size:10px;color:#64748b;margin-top:4px">成交时间 ${o.time} · 本地已推送提醒</div>
+            </div>`
+          )
+          .join("");
+      }
+
+      function renderMessages() {
+        const list = state.messages.filter((m) => state.msgFilter === "all" || m.type === state.msgFilter);
+        const box = document.getElementById("messagesContainer");
+        if (!list.length) {
+          box.innerHTML = `<div style="text-align:center;padding:24px;color:#64748b;font-size:12px">暂无该分类消息</div>`;
+          return;
+        }
+        box.innerHTML = list
+          .map(
+            (m) => `<div class="msg-card type-${m.type}">
+              <div class="msg-head">
+                <span>${m.unread ? '<span style="color:#f6465d">● </span>' : ""}${m.title}</span>
+                <span style="font-size:10px;color:#64748b;font-weight:400">${m.time}</span>
+              </div>
+              <div class="msg-body">${m.body.replace(/\n/g, "<br/>")}</div>
+              <div class="msg-foot">
+                <span>手机本地通知 · 震动已触达</span>
+                <button class="mini-btn" onclick="window.jumpFromList('${m.symbol}')">去 CoinGlass 看 ${m.symbol.replace("USDT", "")} ↗</button>
+              </div>
+            </div>`
+          )
+          .join("");
+      }
+
+      // Global handlers for inline onclick
+      window.toggleAlert = (id) => {
+        const item = state.alerts.find((a) => a.id === id);
+        if (item) {
+          item.enabled = !item.enabled;
+          if (item.enabled) item.triggered = false;
+          renderAlerts();
+          renderChartHeader();
+          drawChart();
+        }
+      };
+      window.deleteAlert = (id) => {
+        state.alerts = state.alerts.filter((a) => a.id !== id);
+        renderAlerts();
+        renderChartHeader();
+        drawChart();
+      };
+      window.toggleTrader = (id) => {
+        const t = state.traders.find((x) => x.id === id);
+        if (t) t.enabled = !t.enabled;
+      };
+      window.jumpFromList = (sym) => jumpToChart(sym, "tv");
+
+      // Modal logic
+      function openAlertModal(symbol) {
+        const sym = symbol || state.currentSymbol;
+        const sel = document.getElementById("mSymbol");
+        sel.value = sym;
+        syncModalPrice();
+        document.getElementById("alertModal").classList.add("open");
+      }
+
+      function syncModalPrice() {
+        const sym = document.getElementById("mSymbol").value;
+        const cond = document.getElementById("mCond").value;
+        const cur = state.prices[sym].price;
+        document.getElementById("mCurPrice").textContent = fmtPrice(sym, cur);
+        if (cond === "SPIKE") {
+          document.getElementById("mTargetLabel").innerHTML = `1分钟波动阈值 (%) — 当前现价: <b id="mCurPrice">${fmtPrice(sym, cur)}</b>`;
+          document.getElementById("mTarget").value = "1.5";
+        } else {
+          document.getElementById("mTargetLabel").innerHTML = `目标点位 (USDT) — 当前现价: <b id="mCurPrice">${fmtPrice(sym, cur)}</b>`;
+          const factor = cond === "GTE" ? 1.005 : 0.995;
+          document.getElementById("mTarget").value = (cur * factor).toFixed(state.prices[sym].dec);
+        }
+      }
+
+      document.getElementById("mSymbol").onchange = syncModalPrice;
+      document.getElementById("mCond").onchange = syncModalPrice;
+      document.querySelectorAll(".pct-btn").forEach((btn) => {
+        btn.onclick = () => {
+          const sym = document.getElementById("mSymbol").value;
+          const pct = Number(btn.dataset.pct);
+          const cur = state.prices[sym].price;
+          document.getElementById("mCond").value = pct >= 0 ? "GTE" : "LTE";
+          document.getElementById("mTarget").value = (cur * (1 + pct / 100)).toFixed(state.prices[sym].dec);
+        };
+      });
+
+      document.getElementById("quickAddFromChart").onclick = () => openAlertModal(state.currentSymbol);
+      document.getElementById("openModalFromChart2").onclick = () => openAlertModal(state.currentSymbol);
+      document.getElementById("openAlertModalBtn").onclick = () => openAlertModal(state.currentSymbol);
+      document.getElementById("closeAlertModal").onclick = () => document.getElementById("alertModal").classList.remove("open");
+
+      document.getElementById("saveAlertBtn").onclick = () => {
+        const symbol = document.getElementById("mSymbol").value;
+        const cond = document.getElementById("mCond").value;
+        const target = Number(document.getElementById("mTarget").value);
+        const note = document.getElementById("mNote").value.trim() || "到达预设点位";
+        if (!target || target <= 0) return;
+
+        state.alerts.unshift({
+          id: Date.now(),
+          symbol,
+          cond,
+          target,
+          note,
+          enabled: true,
+          triggered: false,
+          repeat: "单次"
+        });
+        document.getElementById("mNote").value = "";
+        document.getElementById("alertModal").classList.remove("open");
+        renderAlerts();
+        renderChartHeader();
+        drawChart();
+      };
+
+      // Nav & Controls
+      document.querySelectorAll(".nav-item").forEach((btn) => {
+        btn.onclick = () => switchTab(btn.dataset.tab);
+      });
+      document.querySelectorAll(".cg-mode-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.cgMode = btn.dataset.mode;
+          renderChartHeader();
+          drawChart();
+        };
+      });
+      document.querySelectorAll("[data-filter]").forEach((btn) => {
+        btn.onclick = () => {
+          state.msgFilter = btn.dataset.filter;
+          document.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("active", x === btn));
+          renderMessages();
+        };
+      });
+      document.getElementById("clearUnreadBtn").onclick = () => {
+        state.messages.forEach((m) => (m.unread = false));
+        state.unreadCount = 0;
+        updateBadge();
+        renderMessages();
+      };
+      document.getElementById("huStopBtn").onclick = stopVibration;
+      document.getElementById("huViewBtn").onclick = () => {
+        stopVibration();
+        jumpToChart(state.lastHuSymbol, "tv");
+      };
+      document.getElementById("mockAddTraderBtn").onclick = () => {
+        const idx = state.traders.length + 1;
+        state.traders.push({
+          id: `509988112233445500${idx}`,
+          name: `新增带单员_${idx}`,
+          enabled: true,
+          pos: "暂无公开持仓",
+          upnl: "$0"
+        });
+        renderTraders();
+      };
+
+      // Demo Simulation Buttons
+      document.getElementById("simPriceHit").onclick = () => {
+        state.prices.BTCUSDT.price = 96048.5;
+        state.prices.BTCUSDT.chg = 3.02;
+        const arr = state.candles.BTCUSDT;
+        const last = arr[arr.length - 1];
+        last.close = 96048.5;
+        last.high = Math.max(last.high, 96090);
+
+        const alert = state.alerts.find((a) => a.symbol === "BTCUSDT" && a.cond === "GTE");
+        if (alert) alert.triggered = true;
+
+        jumpToChart("BTCUSDT", "tv");
+        renderAlerts();
+        triggerVibrationAndBanner({
+          channel: "🎯 熬鹰盯盘 · 点位触达（强震动）",
+          title: "BTCUSDT 已突破 96,000.0！",
+          body: "实时现价 96,048.5 USDT (+3.02%)\n备注：前高阻力位，突破看放量情况",
+          symbol: "BTCUSDT",
+          msgType: "price"
+        });
+      };
+
+      document.getElementById("simSpikeHit").onclick = () => {
+        state.prices.SOLUSDT.price = 212.9;
+        state.prices.SOLUSDT.chg = -1.85;
+        const arr = state.candles.SOLUSDT;
+        arr[arr.length - 1].close = 212.9;
+        arr[arr.length - 1].low = 212.1;
+
+        jumpToChart("SOLUSDT", "heatmap");
+        triggerVibrationAndBanner({
+          channel: "⚡ 熬鹰盯盘 · 1分钟插针告警",
+          title: "SOLUSDT 1分钟急跌 -2.42%！",
+          body: "现价 212.90 USDT · 下方 $112M 多单清算带触发\n点此直达 CoinGlass 爆仓热力图",
+          symbol: "SOLUSDT",
+          msgType: "spike"
+        });
+      };
+
+      document.getElementById("simTraderHit").onclick = () => {
+        state.orders.unshift({
+          trader: "熬鹰资本",
+          symbol: "ETHUSDT",
+          badge: "开空",
+          color: "red",
+          price: state.prices.ETHUSDT.price,
+          qty: 85,
+          notional: `${Math.round(state.prices.ETHUSDT.price * 85).toLocaleString()} U`,
+          time: nowHMS()
+        });
+        renderTraders();
+        triggerVibrationAndBanner({
+          channel: "🦅 熬鹰盯盘 · 博主实时异动",
+          title: `熬鹰资本 【开空】ETHUSDT`,
+          body: `成交均价 ${fmtPrice("ETHUSDT", state.prices.ETHUSDT.price)} | 数量 85 ETH | 总额 28.4万 U\n点击立即切到 ETH CoinGlass K线`,
+          symbol: "ETHUSDT",
+          msgType: "trader"
+        });
+      };
+
+      document.getElementById("simVibOnly").onclick = () => {
+        triggerVibrationAndBanner({
+          channel: "📳 熬鹰盯盘 · 震动通道测试",
+          title: "本地通知与强震动正常",
+          body: "息屏状态下将以闹钟级优先级震动并点亮锁屏横幅",
+          symbol: state.currentSymbol,
+          msgType: null
+        });
+      };
+
+      // Live Price Tick Loop (actually checks user-added alerts!)
+      setInterval(() => {
+        const d = new Date();
+        document.getElementById("clockText").textContent = d.toTimeString().slice(0, 5);
+
+        for (const [sym, info] of Object.entries(state.prices)) {
+          const drift = (Math.random() - 0.5) * info.price * 0.0008;
+          info.price = Math.max(0.0000001, info.price + drift);
+          const arr = state.candles[sym];
+          const last = arr[arr.length - 1];
+          last.close = info.price;
+          if (info.price > last.high) last.high = info.price;
+          if (info.price < last.low) last.low = info.price;
+
+          // Live check active alerts
+          if (document.getElementById("masterAlertSwitch").checked) {
+            for (const a of state.alerts) {
+              if (!a.enabled || a.triggered || a.symbol !== sym || a.cond === "SPIKE") continue;
+              const hit = (a.cond === "GTE" && info.price >= a.target) || (a.cond === "LTE" && info.price <= a.target);
+              if (hit) {
+                a.triggered = true;
+                triggerVibrationAndBanner({
+                  channel: "🎯 熬鹰盯盘 · 实时点位触达",
+                  title: `${sym} ${a.cond === "GTE" ? "突破" : "跌破"} ${fmtPrice(sym, a.target)}`,
+                  body: `最新价 ${fmtPrice(sym, info.price)} USDT\n备注：${a.note}`,
+                  symbol: sym,
+                  msgType: "price"
+                });
+              }
+            }
+          }
+        }
+        renderChartHeader();
+        if (state.activeTab === "chart") drawChart();
+        if (state.activeTab === "alerts") renderAlerts();
+      }, 1200);
+
+      // Initial render
+      renderChartHeader();
+      drawChart();
+      renderAlerts();
+      renderTraders();
+      renderMessages();
+      updateBadge();
+    </script>
+  </body>
+</html>

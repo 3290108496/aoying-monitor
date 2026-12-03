@@ -1,0 +1,165 @@
+package com.aoying.monitor.service
+
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
+import com.aoying.monitor.data.AppRepository
+import com.aoying.monitor.network.BinanceCopyTradeEngine
+import com.aoying.monitor.network.BinancePriceWsClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class MonitorForegroundService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var repo: AppRepository
+    private lateinit var priceWsClient: BinancePriceWsClient
+    private lateinit var copyTradeEngine: BinanceCopyTradeEngine
+    private var traderLoopJob: Job? = null
+    private var notifRefreshJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        repo = AppRepository.getInstance(this)
+        priceWsClient = BinancePriceWsClient(this, repo, serviceScope)
+        copyTradeEngine = BinanceCopyTradeEngine(this, repo, serviceScope)
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AoyingMonitor::KeepAliveWakeLock").apply {
+            setReferenceCounted(false)
+            runCatching { acquire() }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopAllAndFinish()
+                return START_NOT_STICKY
+            }
+            ACTION_POLL_TRADERS_NOW -> {
+                ensureForeground()
+                serviceScope.launch { copyTradeEngine.pollAllEnabledOnce() }
+                return START_STICKY
+            }
+            else -> {
+                ensureForeground()
+                startEngines()
+                return START_STICKY
+            }
+        }
+    }
+
+    private fun ensureForeground() {
+        val notification = AlertNotifier.buildForegroundNotification(this, buildStatusSummary())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(FG_NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(FG_NOTIF_ID, notification)
+        }
+        repo.updateRuntimeStatus { it.copy(serviceRunning = true) }
+    }
+
+    private fun startEngines() {
+        priceWsClient.start()
+
+        if (traderLoopJob == null || traderLoopJob?.isActive != true) {
+            traderLoopJob = serviceScope.launch {
+                while (isActive) {
+                    val settings = repo.settings.value
+                    if (settings.monitoringEnabled && settings.traderMonitorEnabled) {
+                        copyTradeEngine.pollNextTrader()
+                    }
+                    val waitSec = settings.pollIntervalSec.coerceIn(2, 60)
+                    delay(waitSec * 1000L)
+                }
+            }
+        }
+
+        if (notifRefreshJob == null || notifRefreshJob?.isActive != true) {
+            notifRefreshJob = serviceScope.launch {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                while (isActive) {
+                    delay(8000L)
+                    val notif = AlertNotifier.buildForegroundNotification(
+                        this@MonitorForegroundService,
+                        buildStatusSummary()
+                    )
+                    nm.notify(FG_NOTIF_ID, notif)
+                }
+            }
+        }
+    }
+
+    private fun buildStatusSummary(): String {
+        val st = repo.runtimeStatus.value
+        val activeAlerts = repo.alerts.value.count { it.enabled }
+        val activeTraders = repo.traders.value.count { it.enabled }
+        val wsText = if (st.wsConnected) "WS已连" else "WS重连中"
+        return "$wsText · 监控 ${activeAlerts} 个点位 / ${activeTraders} 位博主"
+    }
+
+    private fun stopAllAndFinish() {
+        traderLoopJob?.cancel()
+        notifRefreshJob?.cancel()
+        priceWsClient.stop()
+        copyTradeEngine.cancelPendingBursts()
+        repo.updateRuntimeStatus { it.copy(serviceRunning = false, wsConnected = false) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        traderLoopJob?.cancel()
+        notifRefreshJob?.cancel()
+        priceWsClient.stop()
+        copyTradeEngine.cancelPendingBursts()
+        serviceScope.cancel()
+        wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
+        repo.updateRuntimeStatus { it.copy(serviceRunning = false, wsConnected = false) }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val FG_NOTIF_ID = 1001
+        const val ACTION_START = "com.aoying.monitor.ACTION_START"
+        const val ACTION_STOP = "com.aoying.monitor.ACTION_STOP"
+        const val ACTION_POLL_TRADERS_NOW = "com.aoying.monitor.ACTION_POLL_TRADERS_NOW"
+
+        fun start(context: Context) {
+            val intent = Intent(context, MonitorForegroundService::class.java).apply {
+                action = ACTION_START
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, MonitorForegroundService::class.java).apply {
+                action = ACTION_STOP
+            }
+            runCatching { context.startService(intent) }
+        }
+
+        fun pollTradersNow(context: Context) {
+            val intent = Intent(context, MonitorForegroundService::class.java).apply {
+                action = ACTION_POLL_TRADERS_NOW
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+    }
+}

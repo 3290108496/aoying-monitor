@@ -1,0 +1,112 @@
+package com.aoying.monitor.model
+
+enum class AlertCondition(val label: String, val shortLabel: String) {
+    GTE("价格突破 ≥ 目标点位", "突破 ≥"),
+    LTE("价格跌破 ≤ 目标点位", "跌破 ≤"),
+    SPIKE("1分钟插针异动 ≥ (%)", "1m插针 ≥")
+}
+
+enum class RepeatMode(val label: String) {
+    ONCE("单次触发"),
+    COOLDOWN_5M("冷却5分钟重复")
+}
+
+enum class VibrationMode(val label: String) {
+    SHORT_3("短促提醒 3 次"),
+    PULSE_5("强脉冲连震 5 次"),
+    ALARM_LONG("闹钟级持续震动")
+}
+
+data class PriceAlert(
+    val id: Long = System.currentTimeMillis(),
+    val symbol: String,
+    val condition: AlertCondition,
+    val targetValue: Double,
+    val note: String = "",
+    val enabled: Boolean = true,
+    val triggered: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.ONCE,
+    val lastTriggeredAt: Long = 0L
+)
+
+data class TraderConfig(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = true
+)
+
+data class TraderSyncState(
+    val initialized: Boolean = false,
+    val highWaterMarkMs: Long = 0L,
+    val seenKeys: List<String> = emptyList(),
+    val lastPollAt: Long = 0L,
+    val lastError: String = ""
+)
+
+data class TraderPosition(
+    val portfolioId: String,
+    val traderName: String,
+    val symbol: String,
+    val positionSide: String,
+    val positionAmount: Double,
+    val entryPrice: Double,
+    val leverage: Int,
+    val unrealizedProfit: Double
+)
+
+data class TraderOrderItem(
+    val portfolioId: String,
+    val traderName: String,
+    val symbol: String,
+    val baseAsset: String,
+    val badge: String,
+    val actionKey: String,
+    val detail: String,
+    val isClose: Boolean,
+    val avgPrice: Double,
+    val executedQty: Double,
+    val notionalUsdt: Double,
+    val totalPnl: Double,
+    val orderTime: Long,
+    val fillCount: Int = 1,
+    val isMerged: Boolean = false
+)
+
+data class TickerSnapshot(
+    val symbol: String,
+    val price: Double,
+    val openPrice24h: Double,
+    val changePercent24h: Double,
+    val updatedAt: Long
+)
+
+data class LocalMessage(
+    val id: Long = System.currentTimeMillis(),
+    val type: String, // "price" | "spike" | "trader"
+    val symbol: String,
+    val title: String,
+    val body: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val unread: Boolean = true,
+    val cgMode: String = "tv" // "tv" | "heatmap"
+)
+
+data class AppSettings(
+    val monitoringEnabled: Boolean = true,
+    val traderMonitorEnabled: Boolean = true,
+    val pollIntervalSec: Int = 5,
+    val mergeWindowSec: Int = 15,
+    val vibrationMode: VibrationMode = VibrationMode.PULSE_5,
+    val soundEnabled: Boolean = true
+)
+
+data class MonitorRuntimeStatus(
+    val serviceRunning: Boolean = false,
+    val wsConnected: Boolean = false,
+    val lastWsTickAt: Long = 0L,
+    val lastTraderPollAt: Long = 0L,
+    val lastPolledTrader: String = "",
+    val traderPollCount: Int = 0,
+    val traderError: String = "",
+    val hasBinanceCookie: Boolean = false
+)

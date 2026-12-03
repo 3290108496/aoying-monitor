@@ -1,0 +1,251 @@
+package com.aoying.monitor.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.aoying.monitor.model.AppSettings
+import com.aoying.monitor.model.LocalMessage
+import com.aoying.monitor.model.MonitorRuntimeStatus
+import com.aoying.monitor.model.PriceAlert
+import com.aoying.monitor.model.TickerSnapshot
+import com.aoying.monitor.model.TraderConfig
+import com.aoying.monitor.model.TraderOrderItem
+import com.aoying.monitor.model.TraderPosition
+import com.aoying.monitor.model.TraderSyncState
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+class AppRepository private constructor(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val gson = Gson()
+
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    private val _alerts = MutableStateFlow(loadAlerts())
+    val alerts: StateFlow<List<PriceAlert>> = _alerts.asStateFlow()
+
+    private val _traders = MutableStateFlow(loadTraders())
+    val traders: StateFlow<List<TraderConfig>> = _traders.asStateFlow()
+
+    private val _recentOrders = MutableStateFlow(loadRecentOrders())
+    val recentOrders: StateFlow<List<TraderOrderItem>> = _recentOrders.asStateFlow()
+
+    private val _positions = MutableStateFlow<List<TraderPosition>>(emptyList())
+    val positions: StateFlow<List<TraderPosition>> = _positions.asStateFlow()
+
+    private val _messages = MutableStateFlow(loadMessages())
+    val messages: StateFlow<List<LocalMessage>> = _messages.asStateFlow()
+
+    private val _tickers = MutableStateFlow<Map<String, TickerSnapshot>>(emptyMap())
+    val tickers: StateFlow<Map<String, TickerSnapshot>> = _tickers.asStateFlow()
+
+    private val _runtimeStatus = MutableStateFlow(MonitorRuntimeStatus())
+    val runtimeStatus: StateFlow<MonitorRuntimeStatus> = _runtimeStatus.asStateFlow()
+
+    private val syncStateMap: MutableMap<String, TraderSyncState> = loadSyncStates().toMutableMap()
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val next = transform(_settings.value)
+        _settings.value = next
+        prefs.edit().putString(KEY_SETTINGS, gson.toJson(next)).apply()
+    }
+
+    fun addAlert(alert: PriceAlert) {
+        val next = listOf(alert) + _alerts.value
+        _alerts.value = next
+        saveAlerts(next)
+    }
+
+    fun updateAlert(alertId: Long, transform: (PriceAlert) -> PriceAlert) {
+        val next = _alerts.value.map { if (it.id == alertId) transform(it) else it }
+        _alerts.value = next
+        saveAlerts(next)
+    }
+
+    fun deleteAlert(alertId: Long) {
+        val next = _alerts.value.filterNot { it.id == alertId }
+        _alerts.value = next
+        saveAlerts(next)
+    }
+
+    fun addTrader(id: String, name: String): Boolean {
+        val cleanId = FormatUtils.extractPortfolioId(id)
+        if (cleanId.isEmpty()) return false
+        if (_traders.value.any { it.id == cleanId }) return false
+        val finalName = name.trim().ifEmpty { "博主_${cleanId.takeLast(4)}" }
+        val next = _traders.value + TraderConfig(id = cleanId, name = finalName, enabled = true)
+        _traders.value = next
+        saveTraders(next)
+        return true
+    }
+
+    fun toggleTrader(traderId: String, enabled: Boolean) {
+        val next = _traders.value.map { if (it.id == traderId) it.copy(enabled = enabled) else it }
+        _traders.value = next
+        saveTraders(next)
+    }
+
+    fun deleteTrader(traderId: String): Boolean {
+        if (_traders.value.size <= 1) return false
+        val next = _traders.value.filterNot { it.id == traderId }
+        _traders.value = next
+        saveTraders(next)
+        synchronized(syncStateMap) {
+            syncStateMap.remove(traderId)
+            saveSyncStates(syncStateMap)
+        }
+        _positions.update { list -> list.filterNot { it.portfolioId == traderId } }
+        return true
+    }
+
+    fun getTraderSyncState(traderId: String): TraderSyncState {
+        return synchronized(syncStateMap) { syncStateMap[traderId] ?: TraderSyncState() }
+    }
+
+    fun saveTraderSyncState(traderId: String, state: TraderSyncState) {
+        synchronized(syncStateMap) {
+            syncStateMap[traderId] = state
+            saveSyncStates(syncStateMap)
+        }
+    }
+
+    fun mergeRecentOrders(portfolioId: String, newItems: List<TraderOrderItem>) {
+        val others = _recentOrders.value.filterNot { it.portfolioId == portfolioId }
+        val merged = (newItems + others)
+            .sortedByDescending { it.orderTime }
+            .take(MAX_RECENT_ORDERS)
+        _recentOrders.value = merged
+        prefs.edit().putString(KEY_ORDERS, gson.toJson(merged)).apply()
+    }
+
+    fun updatePositionsForTrader(portfolioId: String, list: List<TraderPosition>) {
+        _positions.update { old ->
+            old.filterNot { it.portfolioId == portfolioId } + list
+        }
+    }
+
+    fun addLocalMessage(msg: LocalMessage) {
+        val next = (listOf(msg) + _messages.value).take(MAX_MESSAGES)
+        _messages.value = next
+        saveMessages(next)
+    }
+
+    fun markAllMessagesRead() {
+        val next = _messages.value.map { it.copy(unread = false) }
+        _messages.value = next
+        saveMessages(next)
+    }
+
+    fun clearAllMessages() {
+        _messages.value = emptyList()
+        saveMessages(emptyList())
+    }
+
+    fun updateTickers(batch: Map<String, TickerSnapshot>) {
+        if (batch.isEmpty()) return
+        _tickers.update { old ->
+            val mutable = old.toMutableMap()
+            mutable.putAll(batch)
+            mutable
+        }
+    }
+
+    fun getPrice(symbol: String): Double? {
+        return _tickers.value[symbol.uppercase()]?.price
+    }
+
+    fun updateRuntimeStatus(transform: (MonitorRuntimeStatus) -> MonitorRuntimeStatus) {
+        _runtimeStatus.update(transform)
+    }
+
+    private fun loadSettings(): AppSettings {
+        val raw = prefs.getString(KEY_SETTINGS, null) ?: return AppSettings()
+        return runCatching { gson.fromJson(raw, AppSettings::class.java) ?: AppSettings() }
+            .getOrDefault(AppSettings())
+    }
+
+    private fun loadAlerts(): List<PriceAlert> {
+        val raw = prefs.getString(KEY_ALERTS, null) ?: return emptyList()
+        val type = object : TypeToken<List<PriceAlert>>() {}.type
+        return runCatching { gson.fromJson<List<PriceAlert>>(raw, type) ?: emptyList() }
+            .getOrDefault(emptyList())
+    }
+
+    private fun saveAlerts(list: List<PriceAlert>) {
+        prefs.edit().putString(KEY_ALERTS, gson.toJson(list)).apply()
+    }
+
+    private fun loadTraders(): List<TraderConfig> {
+        val raw = prefs.getString(KEY_TRADERS, null)
+        if (raw.isNullOrBlank()) return listOf(DEFAULT_TRADER)
+        val type = object : TypeToken<List<TraderConfig>>() {}.type
+        val parsed = runCatching { gson.fromJson<List<TraderConfig>>(raw, type) }.getOrNull()
+        return if (parsed.isNullOrEmpty()) listOf(DEFAULT_TRADER) else parsed
+    }
+
+    private fun saveTraders(list: List<TraderConfig>) {
+        prefs.edit().putString(KEY_TRADERS, gson.toJson(list)).apply()
+    }
+
+    private fun loadSyncStates(): Map<String, TraderSyncState> {
+        val raw = prefs.getString(KEY_SYNC_STATES, null) ?: return emptyMap()
+        val type = object : TypeToken<Map<String, TraderSyncState>>() {}.type
+        return runCatching { gson.fromJson<Map<String, TraderSyncState>>(raw, type) ?: emptyMap() }
+            .getOrDefault(emptyMap())
+    }
+
+    private fun saveSyncStates(map: Map<String, TraderSyncState>) {
+        prefs.edit().putString(KEY_SYNC_STATES, gson.toJson(map)).apply()
+    }
+
+    private fun loadRecentOrders(): List<TraderOrderItem> {
+        val raw = prefs.getString(KEY_ORDERS, null) ?: return emptyList()
+        val type = object : TypeToken<List<TraderOrderItem>>() {}.type
+        return runCatching { gson.fromJson<List<TraderOrderItem>>(raw, type) ?: emptyList() }
+            .getOrDefault(emptyList())
+    }
+
+    private fun loadMessages(): List<LocalMessage> {
+        val raw = prefs.getString(KEY_MESSAGES, null) ?: return emptyList()
+        val type = object : TypeToken<List<LocalMessage>>() {}.type
+        return runCatching { gson.fromJson<List<LocalMessage>>(raw, type) ?: emptyList() }
+            .getOrDefault(emptyList())
+    }
+
+    private fun saveMessages(list: List<LocalMessage>) {
+        prefs.edit().putString(KEY_MESSAGES, gson.toJson(list)).apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "aoying_monitor_prefs"
+        private const val KEY_SETTINGS = "settings"
+        private const val KEY_ALERTS = "alerts"
+        private const val KEY_TRADERS = "traders"
+        private const val KEY_SYNC_STATES = "sync_states"
+        private const val KEY_ORDERS = "recent_orders"
+        private const val KEY_MESSAGES = "local_messages"
+        private const val MAX_MESSAGES = 200
+        private const val MAX_RECENT_ORDERS = 30
+
+        val DEFAULT_TRADER = TraderConfig(
+            id = "5075281354358777856",
+            name = "熬鹰资本",
+            enabled = true
+        )
+
+        @Volatile
+        private var instance: AppRepository? = null
+
+        fun getInstance(context: Context): AppRepository {
+            return instance ?: synchronized(this) {
+                instance ?: AppRepository(context).also { instance = it }
+            }
+        }
+    }
+}
