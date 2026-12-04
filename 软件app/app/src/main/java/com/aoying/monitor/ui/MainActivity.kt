@@ -73,10 +73,11 @@ class MainActivity : AppCompatActivity() {
     private var currentMsgFilter = "all"
     private var activeTabId = R.id.nav_chart
 
-    // Floating window state on 看盘 tab
+    // Floating window state on 看盘 / 老大 tab
     private var immersiveNavHidden = false
     private var floatDismissedByExit = false
     private var sanheLoaded = false
+    private var sanheTextZoom = 78
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -227,6 +228,9 @@ class MainActivity : AppCompatActivity() {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(wv, true)
         }
+        val sanhePrefs = getSharedPreferences("aoying_ui_prefs", MODE_PRIVATE)
+        sanheTextZoom = sanhePrefs.getInt("sanhe_text_zoom", 78).coerceIn(60, 110)
+
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -236,8 +240,20 @@ class MainActivity : AppCompatActivity() {
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
+            textZoom = sanheTextZoom
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             userAgentString = MOBILE_CHROME_UA
+        }
+        binding.btnSanheZoom.text = "${sanheTextZoom}%"
+
+        binding.btnSanheZoom.setOnClickListener {
+            val steps = listOf(78, 68, 90, 100)
+            val idx = steps.indexOf(sanheTextZoom)
+            sanheTextZoom = steps[(idx + 1) % steps.size]
+            wv.settings.textZoom = sanheTextZoom
+            binding.btnSanheZoom.text = "${sanheTextZoom}%"
+            sanhePrefs.edit().putInt("sanhe_text_zoom", sanheTextZoom).apply()
+            Toast.makeText(this, "网页缩放已调为 ${sanheTextZoom}%", Toast.LENGTH_SHORT).show()
         }
 
         wv.webChromeClient = object : WebChromeClient() {

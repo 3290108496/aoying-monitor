@@ -876,6 +876,19 @@
                     android:typeface="monospace" />
 
                 <TextView
+                    android:id="@+id/btnSanheZoom"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:paddingHorizontal="7dp"
+                    android:text="78%"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/btnSanheHome"
                     android:layout_width="wrap_content"
                     android:layout_height="30dp"
