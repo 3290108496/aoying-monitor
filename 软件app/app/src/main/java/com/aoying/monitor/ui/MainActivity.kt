@@ -83,6 +83,10 @@ class MainActivity : AppCompatActivity() {
     private var currentFundingInfo: BinancePriceWsClient.FundingRateInfo? = null
     private var fundingFetchJob: Job? = null
 
+    // CoinGlass Legend direct-chart SPA switch state
+    private var legendChartReady = false
+    private var pendingLegendSymbol: String? = null
+
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -218,6 +222,16 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 CookieManager.getInstance().flush()
                 syncSymbolFromWebUrl(url)
+                if (url != null && url.contains("legend.coinglass.com/zh/chart")) {
+                    legendChartReady = true
+                    val target = pendingLegendSymbol
+                    pendingLegendSymbol = null
+                    if (currentCgMode == "tv" && !target.isNullOrBlank()) {
+                        switchLegendSymbolInPage(target)
+                    }
+                } else {
+                    legendChartReady = false
+                }
             }
         }
     }
@@ -417,7 +431,7 @@ class MainActivity : AppCompatActivity() {
             "heatmap" -> "https://www.coinglass.com/zh/pro/futures/LiquidationHeatMap?coin=$base&symbol=Binance_$cleanSym"
             "overview" -> "https://www.coinglass.com/zh/currencies/$base"
             "funding" -> "https://www.coinglass.com/zh/FundingRate"
-            else -> "https://legend.coinglass.com/zh?symbol=BINANCE:$cleanSym"
+            else -> LEGEND_CHART_URL
         }
     }
 
@@ -425,8 +439,25 @@ class MainActivity : AppCompatActivity() {
         currentSymbol = FormatUtils.normalizeSymbol(symbol)
         currentCgMode = mode
         repo.addQuickCoin(currentSymbol)
-        val url = buildCoinGlassUrl(currentSymbol, currentCgMode)
-        binding.coinGlassWebView.loadUrl(url)
+
+        if (currentCgMode == "tv") {
+            val curUrl = binding.coinGlassWebView.url.orEmpty()
+            val onLegendChart = legendChartReady && curUrl.contains("legend.coinglass.com/zh/chart")
+            if (onLegendChart) {
+                pendingLegendSymbol = null
+                switchLegendSymbolInPage(currentSymbol)
+            } else {
+                legendChartReady = false
+                pendingLegendSymbol = currentSymbol
+                binding.coinGlassWebView.loadUrl(LEGEND_CHART_URL)
+            }
+        } else {
+            legendChartReady = false
+            pendingLegendSymbol = null
+            val url = buildCoinGlassUrl(currentSymbol, currentCgMode)
+            binding.coinGlassWebView.loadUrl(url)
+        }
+
         renderCoinChips()
         updateModeButtons()
         updateChartHeaderOverlay()
@@ -434,6 +465,163 @@ class MainActivity : AppCompatActivity() {
         if (currentCgMode == "tv") {
             refreshFundingRateForCurrentSymbol()
         }
+    }
+
+    private fun switchLegendSymbolInPage(symbol: String) {
+        val cleanSym = FormatUtils.normalizeSymbol(symbol)
+        val base = FormatUtils.extractBaseAsset(cleanSym)
+        val safeBase = base.replace(Regex("[^A-Za-z0-9]"), "").uppercase(Locale.US)
+        val safeFull = cleanSym.replace(Regex("[^A-Za-z0-9]"), "").uppercase(Locale.US)
+        if (safeBase.isEmpty() || safeFull.isEmpty()) return
+        binding.coinGlassWebView.evaluateJavascript(buildLegendSwitchJs(safeBase, safeFull), null)
+    }
+
+    private fun buildLegendSwitchJs(safeBase: String, safeFull: String): String {
+        return """
+            (function() {
+              var base = "$safeBase";
+              var fullSym = "$safeFull";
+              var seq = (window.__aoyingSwitchSeq || 0) + 1;
+              window.__aoyingSwitchSeq = seq;
+
+              function alive() { return window.__aoyingSwitchSeq === seq; }
+              function sleep(ms) { return new Promise(function(r) { setTimeout(r, ms); }); }
+
+              function setHideStyle(on) {
+                var id = '__aoying_hide_dlg';
+                var el = document.getElementById(id);
+                if (on) {
+                  if (!el) {
+                    el = document.createElement('style');
+                    el.id = id;
+                    el.textContent = '[role="dialog"][aria-label="选择品种"]{opacity:0 !important;pointer-events:none !important;}';
+                    (document.head || document.documentElement).appendChild(el);
+                  }
+                } else {
+                  if (el && el.parentNode) el.parentNode.removeChild(el);
+                }
+              }
+
+              function findTargetRow(dlg) {
+                var list = dlg.querySelector('[role="list"][aria-label="交易对"]') || dlg;
+                var keys = [
+                  base + ':Binance:1:USDT',
+                  '1000' + base + ':Binance:1:USDT'
+                ];
+                for (var k = 0; k < keys.length; k++) {
+                  var exact = list.querySelector('[data-live-key="' + keys[k] + '"]');
+                  if (exact) return exact;
+                }
+                var rows = list.querySelectorAll('[role="button"], [data-live-key]');
+                var spotFallback = null;
+                var anyPerpFallback = null;
+                var exactRe = new RegExp('(^|[^A-Z0-9])(1000)?' + fullSym + '([^A-Z0-9]|${'$'})');
+                for (var i = 0; i < rows.length; i++) {
+                  var r = rows[i];
+                  if (r.getAttribute('role') === 'option') continue;
+                  var txt = (r.innerText || r.textContent || '').replace(/\s+/g, ' ');
+                  var upper = txt.toUpperCase();
+                  if (!exactRe.test(upper)) continue;
+                  var isBinance = upper.indexOf('BINANCE') >= 0;
+                  var isPerp = txt.indexOf('永续') >= 0 || upper.indexOf('PERP') >= 0;
+                  if (isBinance && isPerp) return r;
+                  if (isBinance && !spotFallback) spotFallback = r;
+                  if (isPerp && !anyPerpFallback) anyPerpFallback = r;
+                }
+                var binanceSpot = list.querySelector('[data-live-key="' + base + ':Binance:10:USDT"]');
+                return binanceSpot || spotFallback || anyPerpFallback;
+              }
+
+              function closeDialogIfOpen() {
+                var dlg = document.querySelector('[role="dialog"][aria-label="选择品种"]');
+                if (!dlg) return;
+                var closeBtn = dlg.querySelector('button[aria-label*="关闭"], button[aria-label*="Close"]');
+                if (closeBtn) closeBtn.click();
+                else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+              }
+
+              (async function run() {
+                try {
+                  var symBtn = null;
+                  var t0 = Date.now();
+                  while (alive() && Date.now() - t0 < 10000) {
+                    symBtn = document.querySelector('button[aria-label="选择品种"]');
+                    if (symBtn) break;
+                    await sleep(120);
+                  }
+                  if (!alive() || !symBtn) return;
+
+                  var curTxt = (symBtn.innerText || symBtn.textContent || '').toUpperCase();
+                  var curRe = new RegExp('(^|[^A-Z0-9])(1000)?' + fullSym + '([^A-Z0-9]|${'$'})');
+                  if (curRe.test(curTxt) && !document.querySelector('[role="dialog"][aria-label="选择品种"]')) {
+                    return;
+                  }
+
+                  setHideStyle(true);
+
+                  var dlg = document.querySelector('[role="dialog"][aria-label="选择品种"]');
+                  if (!dlg) {
+                    symBtn.click();
+                    var t1 = Date.now();
+                    while (alive() && Date.now() - t1 < 4000) {
+                      dlg = document.querySelector('[role="dialog"][aria-label="选择品种"]');
+                      if (dlg) break;
+                      await sleep(60);
+                    }
+                  }
+                  if (!alive() || !dlg) return;
+
+                  var input = null;
+                  var t2 = Date.now();
+                  while (alive() && Date.now() - t2 < 3000) {
+                    input = dlg.querySelector('input[aria-label="搜索品种"]') || dlg.querySelector('input[type="search"]') || dlg.querySelector('input');
+                    if (input) break;
+                    await sleep(60);
+                  }
+                  if (!alive() || !input) return;
+
+                  var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                  input.focus();
+                  setter.call(input, '');
+                  input.dispatchEvent(new Event('input', { bubbles: true }));
+                  await sleep(40);
+                  if (!alive()) return;
+                  setter.call(input, base);
+                  input.dispatchEvent(new Event('input', { bubbles: true }));
+                  input.dispatchEvent(new Event('change', { bubbles: true }));
+
+                  var target = null;
+                  var leftClicked = false;
+                  var t3 = Date.now();
+                  while (alive() && Date.now() - t3 < 6000) {
+                    dlg = document.querySelector('[role="dialog"][aria-label="选择品种"]');
+                    if (!dlg) return;
+                    target = findTargetRow(dlg);
+                    if (target) break;
+                    if (!leftClicked && Date.now() - t3 > 700) {
+                      var leftOpt = dlg.querySelector('[role="listbox"][aria-label="品种"] [data-live-key^="' + base + ':"]') ||
+                                    dlg.querySelector('[role="listbox"][aria-label="品种"] [role="option"]');
+                      if (leftOpt) {
+                        leftClicked = true;
+                        leftOpt.click();
+                      }
+                    }
+                    await sleep(90);
+                  }
+
+                  if (!alive()) return;
+                  if (target) {
+                    target.click();
+                    await sleep(160);
+                  } else {
+                    closeDialogIfOpen();
+                  }
+                } finally {
+                  if (alive()) setHideStyle(false);
+                }
+              })();
+            })();
+        """.trimIndent()
     }
 
     private fun jumpToCoinGlass(symbol: String, mode: String = "tv") {
@@ -1444,6 +1632,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val LEGEND_CHART_URL = "https://legend.coinglass.com/zh/chart"
         private const val SANHE_URL = "https://www.sanhe6.com/"
         private const val MOBILE_CHROME_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
