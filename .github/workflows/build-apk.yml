@@ -3,6 +3,9 @@ name: Build Android APK
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - '软件app/**'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 jobs:
@@ -24,23 +27,36 @@ jobs:
         with:
           gradle-version: "8.7"
 
-      - name: Stage project to ASCII path and Build Debug APK
+      - name: Stage project to ASCII path and Build APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f "软件app/build.gradle.kts" ]; then
-            SRC_DIR="软件app"
-          elif [ -f "android-app/build.gradle.kts" ]; then
-            SRC_DIR="android-app"
+          rm -rf /tmp/aoying-build /tmp/ganxi-release.jks /tmp/apk-out
+          mkdir -p /tmp/aoying-build /tmp/apk-out
+          cp -a "软件app"/. /tmp/aoying-build/
+
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            echo ">>> Detected fixed release keystore secret -> building obfuscated signed Release APK"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/ganxi-release.jks
+            export KEYSTORE_FILE="/tmp/ganxi-release.jks"
+            export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            CERT_SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//; s/://g' | tr '[:lower:]' '[:upper:]')
+            export EXPECTED_CERT_SHA256="$CERT_SHA256"
+            echo ">>> Locked APK signature SHA256 fingerprint: ${CERT_SHA256:0:12}..."
+            gradle -p /tmp/aoying-build assembleRelease --no-daemon --stacktrace
+            cp /tmp/aoying-build/app/build/outputs/apk/release/app-release.apk /tmp/apk-out/ganxigouzhuang-release.apk
           else
-            SRC_DIR="."
+            echo ">>> No KEYSTORE_BASE64 secret configured yet -> building Debug APK for immediate testing"
+            gradle -p /tmp/aoying-build assembleDebug --no-daemon --stacktrace
+            cp /tmp/aoying-build/app/build/outputs/apk/debug/app-debug.apk /tmp/apk-out/ganxigouzhuang-debug.apk
           fi
-          rm -rf /tmp/aoying-build
-          mkdir -p /tmp/aoying-build
-          cp -a "$SRC_DIR"/. /tmp/aoying-build/
-          gradle -p /tmp/aoying-build assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: aoying-monitor-debug-apk
-          path: /tmp/aoying-build/app/build/outputs/apk/debug/app-debug.apk
+          name: ganxigouzhuang-apk
+          path: /tmp/apk-out/*.apk
           retention-days: 30

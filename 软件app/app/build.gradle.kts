@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val keystoreFilePath: String = System.getenv("KEYSTORE_FILE") ?: ""
+val keystorePasswordVal: String = System.getenv("KEYSTORE_PASSWORD") ?: ""
+val keyAliasVal: String = System.getenv("KEY_ALIAS") ?: ""
+val keyPasswordVal: String = System.getenv("KEY_PASSWORD") ?: ""
+val expectedCertSha256: String = System.getenv("EXPECTED_CERT_SHA256") ?: ""
+
 android {
     namespace = "com.aoying.monitor"
     compileSdk = 34
@@ -11,17 +17,34 @@ android {
         applicationId = "com.aoying.monitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.3.4"
+        versionCode = 10
+        versionName = "1.4.0"
+
+        buildConfigField("String", "EXPECTED_CERT_SHA256", "\"$expectedCertSha256\"")
+    }
+
+    signingConfigs {
+        if (keystoreFilePath.isNotEmpty() && file(keystoreFilePath).exists()) {
+            create("release") {
+                storeFile = file(keystoreFilePath)
+                storePassword = keystorePasswordVal
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfigs.findByName("release")?.let {
+                signingConfig = it
+            }
         }
     }
 
@@ -36,6 +59,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 }
 

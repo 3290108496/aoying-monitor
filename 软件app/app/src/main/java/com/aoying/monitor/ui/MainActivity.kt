@@ -2,6 +2,9 @@ package com.aoying.monitor.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -41,6 +44,7 @@ import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.databinding.ActivityMainBinding
 import com.aoying.monitor.databinding.DialogAddAlertBinding
 import com.aoying.monitor.databinding.DialogAddTraderBinding
+import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.model.AlertCondition
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
@@ -87,6 +91,10 @@ class MainActivity : AppCompatActivity() {
     private var legendChartReady = false
     private var pendingLegendSymbol: String? = null
 
+    // License gate state
+    private var unlockedBootDone = false
+    private var expiringToastShown = false
+
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -111,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         setupAlertsTab()
         setupTradersTab()
         setupMessagesTab()
+        setupLicenseGate()
         setupBackNavigation()
         observeStateFlows()
 
@@ -121,14 +130,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         requestNotificationPermissionIfNeeded()
-
-        if (repo.settings.value.monitoringEnabled) {
-            MonitorForegroundService.start(this)
-        }
-
-        handleIncomingIntent(intent)
-        loadCoinGlassPage(currentSymbol, currentCgMode)
         syncFloatingAndNavVisibility()
+
+        // Cold-start strict online license verification (zero offline grace period)
+        lifecycleScope.launch {
+            LicenseManager.verifyOnline(this@MainActivity, isBackgroundRecheck = false)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1447,9 +1454,188 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupLicenseGate() {
+        val deviceId = LicenseManager.getDeviceId(this)
+        binding.tvGateDeviceId.text = deviceId
+        binding.tvMsgLicenseDevice.text = "设备码：$deviceId"
+
+        val copyDeviceAction = View.OnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("干洗狗庄设备码", deviceId))
+            Toast.makeText(this, "已复制设备码：$deviceId", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnGateCopyDevice.setOnClickListener(copyDeviceAction)
+        binding.btnMsgCopyDevice.setOnClickListener(copyDeviceAction)
+
+        binding.btnGateActivate.setOnClickListener {
+            var codeText = binding.etGateLicenseCode.text.toString().trim()
+            if (codeText.isEmpty()) {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
+                if (clip.isEmpty()) {
+                    binding.tvGateError.text = "请先复制管理员发给你的激活码，再点此按钮"
+                    binding.tvGateError.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                binding.etGateLicenseCode.setText(clip)
+                codeText = clip
+            }
+
+            binding.tvGateError.visibility = View.GONE
+            binding.btnGateActivate.isEnabled = false
+            binding.btnGateActivate.text = "正在联网验签激活..."
+            lifecycleScope.launch {
+                val res = LicenseManager.activate(this@MainActivity, codeText)
+                binding.btnGateActivate.isEnabled = true
+                binding.btnGateActivate.text = "⚡ 粘贴并立即激活"
+                if (res.ok) {
+                    binding.etGateLicenseCode.setText("")
+                    Toast.makeText(this@MainActivity, "✅ ${res.message}", Toast.LENGTH_LONG).show()
+                } else {
+                    binding.tvGateError.text = res.message
+                    binding.tvGateError.visibility = View.VISIBLE
+                }
+            }
+        }
+
+        binding.btnGateRetryOnline.setOnClickListener {
+            binding.tvGateError.visibility = View.GONE
+            lifecycleScope.launch {
+                LicenseManager.verifyOnline(this@MainActivity, isBackgroundRecheck = false)
+            }
+        }
+
+        binding.btnMsgRenewLicense.setOnClickListener {
+            showRenewLicenseDialog()
+        }
+    }
+
+    private fun showRenewLicenseDialog() {
+        val input = EditText(this).apply {
+            hint = "粘贴管理员发的新激活码（GX1...）"
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.parseColor("#8A9BB5"))
+            setPadding(36, 28, 36, 28)
+        }
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        if (LicenseManager.extractLicenseCode(clip) != null) {
+            input.setText(clip.trim())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("续费 / 更换激活码")
+            .setView(input)
+            .setPositiveButton("立即激活") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isEmpty()) {
+                    Toast.makeText(this, "请输入激活码", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    val res = LicenseManager.activate(this@MainActivity, raw)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (res.ok) "✅ ${res.message}" else res.message,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun renderLicenseState(st: LicenseManager.LicenseState) {
+        when (st) {
+            is LicenseManager.LicenseState.Checking -> {
+                binding.licenseGateOverlay.visibility = View.VISIBLE
+                binding.pbLicenseChecking.visibility = View.VISIBLE
+                binding.licenseInputPanel.visibility = View.GONE
+                binding.tvLicenseGateTitle.text = "正在联网校验授权"
+                binding.tvLicenseGateDesc.text = "正在同步权威时间并核验本机授权状态，请稍候..."
+                binding.tvLicenseGateDesc.setTextColor(Color.parseColor("#8A9BB5"))
+            }
+            is LicenseManager.LicenseState.Unactivated -> {
+                binding.licenseGateOverlay.visibility = View.VISIBLE
+                binding.pbLicenseChecking.visibility = View.GONE
+                binding.licenseInputPanel.visibility = View.VISIBLE
+                binding.tvGateDeviceId.text = st.deviceId
+                binding.tvLicenseGateTitle.text = "首次使用 · 请激活授权"
+                binding.tvLicenseGateDesc.text = "请复制下方本机设备码发给管理员，拿到激活码后粘贴即可立即解锁"
+                binding.tvLicenseGateDesc.setTextColor(Color.parseColor("#8A9BB5"))
+                MonitorForegroundService.stop(this)
+            }
+            is LicenseManager.LicenseState.NetworkError -> {
+                binding.licenseGateOverlay.visibility = View.VISIBLE
+                binding.pbLicenseChecking.visibility = View.GONE
+                binding.licenseInputPanel.visibility = View.VISIBLE
+                binding.tvGateDeviceId.text = st.deviceId
+                binding.tvLicenseGateTitle.text = "无法联网校时"
+                binding.tvLicenseGateDesc.text = st.reason
+                binding.tvLicenseGateDesc.setTextColor(Color.parseColor("#F59E0B"))
+            }
+            is LicenseManager.LicenseState.Expired -> {
+                binding.licenseGateOverlay.visibility = View.VISIBLE
+                binding.pbLicenseChecking.visibility = View.GONE
+                binding.licenseInputPanel.visibility = View.VISIBLE
+                binding.tvGateDeviceId.text = st.deviceId
+                binding.tvLicenseGateTitle.text = "使用期限已到期"
+                binding.tvLicenseGateDesc.text =
+                    "本机授权已于 ${LicenseManager.formatDateTime(st.expireAtSec)} 到期，请联系管理员续费。\n您的自选币、点位与博主数据已完整保留，输入新激活码立即恢复。"
+                binding.tvLicenseGateDesc.setTextColor(Color.parseColor("#F6465D"))
+                MonitorForegroundService.stop(this)
+            }
+            is LicenseManager.LicenseState.Tampered -> {
+                binding.licenseGateOverlay.visibility = View.VISIBLE
+                binding.pbLicenseChecking.visibility = View.GONE
+                binding.licenseInputPanel.visibility = View.GONE
+                binding.tvLicenseGateTitle.text = "安全校验未通过"
+                binding.tvLicenseGateDesc.text = st.reason
+                binding.tvLicenseGateDesc.setTextColor(Color.parseColor("#F6465D"))
+                MonitorForegroundService.stop(this)
+            }
+            is LicenseManager.LicenseState.Valid -> {
+                binding.licenseGateOverlay.visibility = View.GONE
+                binding.tvMsgLicenseDevice.text = "设备码：${st.deviceId}"
+                if (st.isPermanent) {
+                    binding.tvMsgLicenseStatus.text = "🛡️ 干洗狗庄 · 永久授权"
+                    binding.tvMsgLicenseStatus.setTextColor(Color.parseColor("#F0B90B"))
+                } else {
+                    val days = st.remainingDays()
+                    val hours = st.remainingHours()
+                    val remTxt = if (hours < 24L) "剩余 ${hours.coerceAtLeast(1)} 小时" else "剩余 $days 天"
+                    binding.tvMsgLicenseStatus.text = "🛡️ 授权有效 · $remTxt（至 ${LicenseManager.formatDateTime(st.expireAtSec)}）"
+                    binding.tvMsgLicenseStatus.setTextColor(
+                        Color.parseColor(if (days <= 3L) "#F59E0B" else "#0ECB81")
+                    )
+                    if (days <= 3L && !expiringToastShown) {
+                        expiringToastShown = true
+                        Toast.makeText(
+                            this,
+                            "⚠️ 授权仅剩 ${if (hours < 24L) "${hours.coerceAtLeast(1)}小时" else "${days}天"}，请及时续费",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+
+                if (!unlockedBootDone) {
+                    unlockedBootDone = true
+                    if (repo.settings.value.monitoringEnabled) {
+                        MonitorForegroundService.start(this)
+                    }
+                    handleIncomingIntent(intent)
+                    loadCoinGlassPage(currentSymbol, currentCgMode)
+                }
+            }
+        }
+    }
+
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (binding.licenseGateOverlay.visibility == View.VISIBLE) {
+                    moveTaskToBack(true)
+                    return
+                }
                 when {
                     activeTabId == R.id.nav_chart && binding.coinGlassWebView.canGoBack() -> {
                         binding.coinGlassWebView.goBack()
@@ -1466,6 +1652,21 @@ class MainActivity : AppCompatActivity() {
     private fun observeStateFlows() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    LicenseManager.state.collect { st ->
+                        renderLicenseState(st)
+                    }
+                }
+
+                launch {
+                    while (true) {
+                        delay(15 * 60_000L)
+                        if (LicenseManager.isCurrentlyValid()) {
+                            LicenseManager.verifyOnline(this@MainActivity, isBackgroundRecheck = true)
+                        }
+                    }
+                }
+
                 launch {
                     var tick = 0
                     while (true) {

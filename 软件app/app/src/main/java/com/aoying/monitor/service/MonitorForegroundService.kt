@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.aoying.monitor.data.AppRepository
+import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.network.BinanceCopyTradeEngine
 import com.aoying.monitor.network.BinancePriceWsClient
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ class MonitorForegroundService : Service() {
     private lateinit var copyTradeEngine: BinanceCopyTradeEngine
     private var traderLoopJob: Job? = null
     private var notifRefreshJob: Job? = null
+    private var licenseGuardJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeReceiverRegistered = false
 
@@ -73,12 +75,27 @@ class MonitorForegroundService : Service() {
             }
             ACTION_POLL_TRADERS_NOW -> {
                 ensureForeground()
-                serviceScope.launch { copyTradeEngine.pollAllEnabledOnce() }
+                serviceScope.launch {
+                    val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = true)
+                    if (st is LicenseManager.LicenseState.Valid) {
+                        copyTradeEngine.pollAllEnabledOnce()
+                    } else {
+                        handleUnauthorizedStop(st)
+                    }
+                }
                 return START_STICKY
             }
             else -> {
                 ensureForeground()
-                startEngines()
+                serviceScope.launch {
+                    val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = false)
+                    if (st is LicenseManager.LicenseState.Valid) {
+                        startEngines()
+                        startLicenseGuardLoop()
+                    } else {
+                        handleUnauthorizedStop(st)
+                    }
+                }
                 return START_STICKY
             }
         }
@@ -143,7 +160,37 @@ class MonitorForegroundService : Service() {
         return "$feed · 监控 ${activeAlerts} 点位 / ${activeTraders} 博主"
     }
 
+    private fun startLicenseGuardLoop() {
+        if (licenseGuardJob != null && licenseGuardJob?.isActive == true) return
+        licenseGuardJob = serviceScope.launch {
+            while (isActive) {
+                delay(15 * 60_000L)
+                val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = true)
+                if (st !is LicenseManager.LicenseState.Valid) {
+                    handleUnauthorizedStop(st)
+                    break
+                }
+            }
+        }
+    }
+
+    private fun handleUnauthorizedStop(st: LicenseManager.LicenseState) {
+        if (st is LicenseManager.LicenseState.Expired) {
+            AlertNotifier.dispatchAlert(
+                context = this,
+                type = "error",
+                symbol = "BTCUSDT",
+                title = "🔐 干洗狗庄使用期限已到",
+                body = "授权已于 ${LicenseManager.formatDateTime(st.expireAtSec)} 到期，后台盯盘与跟单服务已自动暂停。续费后自动恢复。",
+                cgMode = "traders",
+                saveToMessageCenter = false
+            )
+        }
+        stopAllAndFinish()
+    }
+
     private fun stopAllAndFinish() {
+        licenseGuardJob?.cancel()
         traderLoopJob?.cancel()
         notifRefreshJob?.cancel()
         priceWsClient.stop()
