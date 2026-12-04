@@ -327,7 +327,8 @@ class MainActivity : AppCompatActivity() {
             floatDismissedByExit = false
             binding.floatMenu.visibility = View.GONE
             syncFloatingAndNavVisibility()
-            Toast.makeText(this, "已隐藏底部栏进入沉浸看盘", Toast.LENGTH_SHORT).show()
+            val modeName = if (activeTabId == R.id.nav_laoda) "沉浸浏览老大" else "沉浸看盘"
+            Toast.makeText(this, "已隐藏底部栏进入$modeName", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnFloatExit.setOnClickListener {
@@ -335,10 +336,15 @@ class MainActivity : AppCompatActivity() {
             floatDismissedByExit = true
             binding.floatMenu.visibility = View.GONE
             syncFloatingAndNavVisibility()
-            Toast.makeText(this, "已退出沉浸看盘（点顶部 ⛶ 可再次呼出悬浮窗）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已退出沉浸模式（点顶部 ⛶ 可再次呼出悬浮窗）", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnRestoreFloat.setOnClickListener {
+            floatDismissedByExit = false
+            syncFloatingAndNavVisibility()
+        }
+
+        binding.btnSanheRestoreFloat.setOnClickListener {
             floatDismissedByExit = false
             syncFloatingAndNavVisibility()
         }
@@ -346,16 +352,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncFloatingAndNavVisibility() {
         val isChart = activeTabId == R.id.nav_chart
-        if (!isChart) {
+        val isLaoda = activeTabId == R.id.nav_laoda
+        if (!isChart && !isLaoda) {
             binding.bottomNav.visibility = View.VISIBLE
             binding.floatContainer.visibility = View.GONE
             binding.floatMenu.visibility = View.GONE
             binding.btnRestoreFloat.visibility = View.GONE
+            binding.btnSanheRestoreFloat.visibility = View.GONE
             return
         }
+
+        if (isLaoda) {
+            binding.floatBall.text = "悬浮\n老大"
+            binding.btnFloatWatch.text = "👑 老大"
+            binding.btnRestoreFloat.visibility = View.GONE
+            binding.btnSanheRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
+        } else {
+            binding.floatBall.text = "悬浮\n看盘"
+            binding.btnFloatWatch.text = "📈 看盘"
+            binding.btnSanheRestoreFloat.visibility = View.GONE
+            binding.btnRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
+        }
+
         binding.bottomNav.visibility = if (immersiveNavHidden) View.GONE else View.VISIBLE
         binding.floatContainer.visibility = if (floatDismissedByExit) View.GONE else View.VISIBLE
-        binding.btnRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
     }
 
     private fun syncSymbolFromWebUrl(url: String?) {
@@ -408,10 +428,11 @@ class MainActivity : AppCompatActivity() {
             binding.tabLaoda.visibility = if (activeTabId == R.id.nav_laoda) View.VISIBLE else View.GONE
             binding.tabMessages.visibility = if (activeTabId == R.id.nav_messages) View.VISIBLE else View.GONE
 
-            // Returning from a non-chart tab to chart brings back floating window automatically
-            if (prevTab != R.id.nav_chart && activeTabId == R.id.nav_chart) {
+            // Entering 看盘 or 老大 tab starts with both bottom nav and floating window visible
+            if (prevTab != activeTabId && (activeTabId == R.id.nav_chart || activeTabId == R.id.nav_laoda)) {
                 floatDismissedByExit = false
                 immersiveNavHidden = false
+                binding.floatMenu.visibility = View.GONE
             }
             if (activeTabId == R.id.nav_laoda && !sanheLoaded) {
                 sanheLoaded = true

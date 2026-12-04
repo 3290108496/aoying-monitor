@@ -887,6 +887,18 @@
                     android:textSize="11sp" />
 
                 <TextView
+                    android:id="@+id/btnSanheRestoreFloat"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_chip_active"
+                    android:gravity="center"
+                    android:text="⛶"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/btnSanheRefresh"
                     android:layout_width="32dp"
                     android:layout_height="30dp"
