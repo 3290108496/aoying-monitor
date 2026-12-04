@@ -6,6 +6,15 @@ android-app/local.properties
 软件app/build/
 软件app/app/build/
 软件app/local.properties
+算号器app/.gradle/
+算号器app/build/
+算号器app/app/build/
+算号器app/local.properties
+.local_secrets/
+*.jks
+*.keystore
+*.p12
+*.pem
 *.iml
 .idea/
 .DS_Store
