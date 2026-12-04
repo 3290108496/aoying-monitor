@@ -2,8 +2,10 @@ package com.aoying.monitor.service
 
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -31,12 +33,30 @@ class MonitorForegroundService : Service() {
     private var traderLoopJob: Job? = null
     private var notifRefreshJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var volumeReceiverRegistered = false
+
+    private val volumeKeyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) {
+            if (intent?.action == "android.media.VOLUME_CHANGED_ACTION") {
+                if (repo.settings.value.volumeKeyStopsVibration && VibrationHelper.state.value.active) {
+                    VibrationHelper.cancel(context)
+                    AlertNotifier.cancelTraderRepeatReminders()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         repo = AppRepository.getInstance(this)
         priceWsClient = BinancePriceWsClient(this, repo, serviceScope)
         copyTradeEngine = BinanceCopyTradeEngine(this, repo, serviceScope)
+
+        runCatching {
+            val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
+            ContextCompat.registerReceiver(this, volumeKeyReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            volumeReceiverRegistered = true
+        }
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AoyingMonitor::KeepAliveWakeLock").apply {
@@ -134,6 +154,10 @@ class MonitorForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        if (volumeReceiverRegistered) {
+            runCatching { unregisterReceiver(volumeKeyReceiver) }
+            volumeReceiverRegistered = false
+        }
         traderLoopJob?.cancel()
         notifRefreshJob?.cancel()
         priceWsClient.stop()

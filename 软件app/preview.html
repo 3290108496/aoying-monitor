@@ -3,13 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>熬鹰盯盘 Android App v1.1 — 可视化交互原型（点位编辑 + 轮询调速 + 异常报错）</title>
+    <title>熬鹰盯盘 v1.3 — 完整可视化交互原型（5 Tab + 悬浮球 + 老大适配 + 2分钟连震 + 音量键停震）</title>
     <style>
-      * {
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
       :root {
         --bg: #0b0e14;
         --panel: #131823;
@@ -23,54 +19,90 @@
         --blue: #3b82f6;
       }
       body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-          "Microsoft YaHei", sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
         background: radial-gradient(circle at 20% 10%, #152038 0%, #090c12 60%);
         color: var(--text);
         min-height: 100vh;
-        padding: 20px;
+        padding: 18px;
       }
       .workspace {
-        max-width: 1220px;
+        max-width: 1260px;
         margin: 0 auto;
         display: grid;
-        grid-template-columns: 410px 1fr;
+        grid-template-columns: 432px 1fr;
         gap: 28px;
         align-items: start;
       }
-      @media (max-width: 960px) {
-        .workspace {
-          grid-template-columns: 1fr;
-          justify-items: center;
-        }
+      @media (max-width: 980px) {
+        .workspace { grid-template-columns: 1fr; justify-items: center; }
       }
 
+      /* Phone Outer Wrap with Real Physical Side Volume Buttons! */
       .phone-wrap {
         position: sticky;
-        top: 16px;
+        top: 14px;
         display: flex;
-        flex-direction: column;
         align-items: center;
+        justify-content: center;
       }
+      .phone-stage {
+        position: relative;
+        padding-right: 16px;
+      }
+      .vol-btn {
+        position: absolute;
+        right: 2px;
+        width: 14px;
+        height: 48px;
+        border: 1px solid #3c4c6b;
+        background: linear-gradient(90deg, #1f293d, #2d3b57);
+        border-radius: 0 6px 6px 0;
+        color: #cbd5e1;
+        font-size: 11px;
+        font-weight: 800;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 20;
+        transition: background 0.15s, transform 0.1s;
+      }
+      .vol-btn:hover { background: var(--amber); color: #111827; border-color: var(--amber); }
+      .vol-btn:active { transform: translateX(-2px); }
+      #volUpBtn { top: 150px; }
+      #volDownBtn { top: 208px; }
+      .vol-hint {
+        position: absolute;
+        right: -54px;
+        top: 168px;
+        font-size: 10px;
+        color: var(--amber);
+        writing-mode: vertical-rl;
+        letter-spacing: 1px;
+        opacity: 0.85;
+        pointer-events: none;
+      }
+
       .phone {
-        width: 390px;
-        height: 825px;
+        width: 392px;
+        height: 828px;
         background: #0d1119;
         border-radius: 42px;
         border: 8px solid #1e2636;
-        box-shadow:
-          0 25px 70px rgba(0, 0, 0, 0.75),
-          0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+        box-shadow: 0 25px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
         display: flex;
         flex-direction: column;
         overflow: hidden;
         position: relative;
+        user-select: none;
       }
       .phone.vibrating {
-        animation: phoneShake 0.16s linear infinite;
-        box-shadow:
-          0 25px 70px rgba(0, 0, 0, 0.75),
-          0 0 32px rgba(246, 70, 93, 0.55);
+        animation: phoneShake 0.14s linear infinite;
+        box-shadow: 0 25px 70px rgba(0, 0, 0, 0.75), 0 0 36px rgba(240, 185, 11, 0.65);
+      }
+      .phone.vibrating-err {
+        animation: phoneShake 0.14s linear infinite;
+        box-shadow: 0 25px 70px rgba(0, 0, 0, 0.75), 0 0 36px rgba(246, 70, 93, 0.7);
       }
       @keyframes phoneShake {
         0% { transform: translate(0, 0) rotate(0deg); }
@@ -80,110 +112,62 @@
         100% { transform: translate(3px, 1px) rotate(0.4deg); }
       }
 
+      /* Status Bar */
       .status-bar {
-        height: 32px;
-        padding: 0 20px;
+        height: 30px;
+        padding: 0 18px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 12px;
+        font-size: 11.5px;
         color: #cbd5e1;
         background: #0a0e16;
         flex-shrink: 0;
-        user-select: none;
-      }
-      .status-left {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-weight: 600;
       }
       .fg-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--green);
-        box-shadow: 0 0 8px var(--green);
-      }
-      .status-right {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 11px;
-        color: var(--muted);
+        width: 7px; height: 7px; border-radius: 50%;
+        background: var(--green); box-shadow: 0 0 8px var(--green);
+        display: inline-block;
       }
 
+      /* Emergency Stop Vibration Bar */
+      .vib-stop-bar {
+        display: none;
+        background: linear-gradient(90deg, #b91c1c, #dc2626);
+        color: #fff;
+        padding: 8px 12px;
+        font-size: 12px;
+        font-weight: 700;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .vib-stop-bar.show { display: flex; }
+
+      /* Android Heads-Up Notification */
       .heads-up {
         position: absolute;
-        top: 36px;
+        top: 34px;
         left: 10px;
         right: 10px;
-        z-index: 60;
+        z-index: 80;
         background: linear-gradient(135deg, #1b2436, #141a28);
-        border: 1px solid rgba(240, 185, 11, 0.78);
-        border-radius: 16px;
-        padding: 12px 14px;
-        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
-        transform: translateY(-170%);
+        border: 1px solid rgba(240, 185, 11, 0.8);
+        border-radius: 15px;
+        padding: 11px 13px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.8);
+        transform: translateY(-180%);
         opacity: 0;
-        transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.1), opacity 0.2s;
+        transition: transform 0.25s ease, opacity 0.2s;
       }
       .heads-up.error-style {
         border-color: rgba(246, 70, 93, 0.85);
-        background: linear-gradient(135deg, #2a141c, #17121b);
+        background: linear-gradient(135deg, #2b141c, #17121b);
       }
-      .heads-up.show {
-        transform: translateY(0);
-        opacity: 1;
-      }
-      .hu-top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        font-size: 11px;
-        color: var(--amber);
-        margin-bottom: 4px;
-      }
-      .heads-up.error-style .hu-top {
-        color: #fca5a5;
-      }
-      .hu-title {
-        font-size: 14px;
-        font-weight: 700;
-        color: #fff;
-        margin-bottom: 3px;
-      }
-      .hu-body {
-        font-size: 12px;
-        color: #cbd5e1;
-        line-height: 1.45;
-      }
-      .hu-actions {
-        margin-top: 9px;
-        display: flex;
-        gap: 8px;
-      }
-      .hu-btn {
-        border: none;
-        border-radius: 8px;
-        padding: 5px 10px;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .hu-btn-primary {
-        background: var(--amber);
-        color: #111827;
-      }
-      .heads-up.error-style .hu-btn-primary {
-        background: var(--red);
-        color: #fff;
-      }
-      .hu-btn-ghost {
-        background: rgba(255, 255, 255, 0.1);
-        color: #e2e8f0;
-      }
+      .heads-up.show { transform: translateY(0); opacity: 1; }
 
+      /* Screen & Tabs */
       .screen {
         flex: 1;
         overflow-y: auto;
@@ -191,29 +175,23 @@
         background: #0d1119;
         position: relative;
       }
-      .screen::-webkit-scrollbar {
-        width: 4px;
-      }
-      .screen::-webkit-scrollbar-thumb {
-        background: #27324a;
-        border-radius: 4px;
-      }
-      .tab-pane {
-        display: none;
-        min-height: 100%;
-        padding-bottom: 14px;
-      }
-      .tab-pane.active {
-        display: block;
-      }
+      .screen::-webkit-scrollbar { width: 3px; }
+      .screen::-webkit-scrollbar-thumb { background: #27324a; border-radius: 4px; }
+      .tab-pane { display: none; min-height: 100%; }
+      .tab-pane.active { display: flex; flex-direction: column; }
 
+      /* 5-Tab Bottom Navigation */
       .bottom-nav {
-        height: 62px;
+        height: 60px;
         background: #0a0e16;
         border-top: 1px solid #1e283b;
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(5, 1fr);
         flex-shrink: 0;
+        transition: height 0.2s ease, opacity 0.2s ease;
+      }
+      .bottom-nav.hidden-nav {
+        display: none;
       }
       .nav-item {
         background: none;
@@ -223,41 +201,92 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 3px;
-        font-size: 11px;
+        gap: 2px;
+        font-size: 10.5px;
         cursor: pointer;
         position: relative;
       }
-      .nav-item .ico {
-        font-size: 18px;
-        line-height: 1;
-      }
-      .nav-item.active {
-        color: var(--amber);
-        font-weight: 600;
-      }
+      .nav-item .ico { font-size: 17px; line-height: 1; }
+      .nav-item.active { color: var(--amber); font-weight: 700; }
       .nav-badge {
         position: absolute;
-        top: 6px;
-        right: 22px;
-        min-width: 16px;
-        height: 16px;
+        top: 5px;
+        right: 14px;
+        min-width: 15px;
+        height: 15px;
         padding: 0 4px;
         border-radius: 99px;
         background: var(--red);
         color: #fff;
-        font-size: 10px;
+        font-size: 9.5px;
         font-weight: 700;
         display: none;
         align-items: center;
         justify-content: center;
       }
-      .nav-badge.show {
-        display: flex;
-      }
+      .nav-badge.show { display: flex; }
 
+      /* Floating Draggable Ball & Menu (Chart Tab Only) */
+      .float-container {
+        position: absolute;
+        right: 10px;
+        bottom: 84px;
+        z-index: 65;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+        touch-action: none;
+      }
+      .float-container.hidden-float { display: none; }
+      .float-ball {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        background: rgba(240, 185, 11, 0.88);
+        border: 2px solid rgba(255, 255, 255, 0.45);
+        color: #111827;
+        font-size: 11px;
+        font-weight: 800;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+        cursor: grab;
+        backdrop-filter: blur(6px);
+        opacity: 0.85;
+        transition: opacity 0.15s, transform 0.15s;
+      }
+      .float-ball:hover { opacity: 1; transform: scale(1.05); }
+      .float-ball:active { cursor: grabbing; }
+      .float-menu {
+        display: none;
+        background: rgba(16, 22, 34, 0.96);
+        border: 1px solid rgba(240, 185, 11, 0.6);
+        border-radius: 12px;
+        padding: 6px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
+        gap: 6px;
+        flex-direction: column;
+        min-width: 94px;
+      }
+      .float-menu.open { display: flex; }
+      .float-opt {
+        border: none;
+        border-radius: 8px;
+        padding: 7px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        text-align: center;
+      }
+      .float-opt-watch { background: var(--amber); color: #111827; }
+      .float-opt-exit { background: #1e293b; color: #fca5a5; border: 1px solid rgba(246, 70, 93, 0.4); }
+
+      /* Shared Components */
       .m-header {
-        padding: 11px 12px 10px;
+        padding: 10px 12px;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -268,124 +297,17 @@
         top: 0;
         z-index: 10;
       }
-      .m-title {
-        font-size: 15px;
-        font-weight: 700;
-      }
-      .pill {
-        font-size: 11px;
-        padding: 2px 8px;
-        border-radius: 99px;
-        font-weight: 600;
-      }
-      .pill-green {
-        background: rgba(14, 203, 129, 0.14);
-        color: var(--green);
-        border: 1px solid rgba(14, 203, 129, 0.35);
-      }
-      .pill-amber {
-        background: rgba(240, 185, 11, 0.14);
-        color: var(--amber);
-        border: 1px solid rgba(240, 185, 11, 0.35);
-      }
-      .pill-red {
-        background: rgba(246, 70, 93, 0.14);
-        color: var(--red);
-        border: 1px solid rgba(246, 70, 93, 0.35);
-      }
-
-      .btn-quick-alert {
+      .m-title { font-size: 14.5px; font-weight: 700; }
+      .btn-amber {
         background: var(--amber);
         color: #111827;
         border: none;
-        border-radius: 8px;
-        padding: 6px 10px;
+        border-radius: 7px;
+        padding: 5px 9px;
         font-size: 11.5px;
         font-weight: 700;
         cursor: pointer;
         white-space: nowrap;
-      }
-      .section-pad {
-        padding: 10px 12px;
-      }
-      .box-card {
-        background: #131a27;
-        border: 1px solid #222e46;
-        border-radius: 12px;
-        padding: 12px;
-        margin-bottom: 10px;
-      }
-      .service-banner {
-        background: linear-gradient(135deg, rgba(14, 203, 129, 0.14), rgba(14, 203, 129, 0.04));
-        border: 1px solid rgba(14, 203, 129, 0.35);
-        border-radius: 12px;
-        padding: 10px 12px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 10px;
-      }
-      .alert-card {
-        background: #131a27;
-        border: 1px solid #222e46;
-        border-radius: 12px;
-        padding: 12px;
-        margin-bottom: 10px;
-      }
-      .alert-card.triggered {
-        border-color: rgba(240, 185, 11, 0.78);
-        background: rgba(240, 185, 11, 0.07);
-      }
-      .alert-card.off {
-        opacity: 0.55;
-      }
-      .ac-top {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      .ac-sym {
-        font-size: 15px;
-        font-weight: 700;
-        display: flex;
-        align-items: center;
-        gap: 7px;
-      }
-      .ac-prices {
-        margin-top: 7px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 12px;
-        color: #e2e8f0;
-        font-variant-numeric: tabular-nums;
-      }
-      .ac-bar {
-        height: 4px;
-        background: #1e293b;
-        border-radius: 99px;
-        margin: 7px 0;
-        overflow: hidden;
-      }
-      .ac-bar > i {
-        display: block;
-        height: 100%;
-        border-radius: 99px;
-        background: var(--amber);
-      }
-      .ac-foot {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 11px;
-        color: var(--muted);
-        margin-top: 6px;
-        gap: 6px;
-      }
-      .ac-ops {
-        display: flex;
-        gap: 5px;
-        flex-shrink: 0;
       }
       .mini-btn {
         background: #1c263a;
@@ -396,145 +318,42 @@
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
+        white-space: nowrap;
       }
       .mini-btn.active {
         color: var(--amber);
-        border-color: rgba(240, 185, 11, 0.75);
+        border-color: rgba(240, 185, 11, 0.8);
         background: rgba(240, 185, 11, 0.16);
       }
-      .mini-btn.edit {
-        color: var(--amber);
-        border-color: rgba(240, 185, 11, 0.45);
-        background: rgba(240, 185, 11, 0.1);
-      }
-      .mini-btn.danger {
-        color: #fca5a5;
-        border-color: rgba(246, 70, 93, 0.4);
-      }
+      .mini-btn.danger { color: #fca5a5; border-color: rgba(246, 70, 93, 0.4); }
 
-      /* Poll Interval Controls inside Trader Tab */
-      .poll-row {
-        margin-top: 10px;
-        padding-top: 10px;
-        border-top: 1px solid #1f2a40;
-      }
-      .poll-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 11.5px;
-        color: #cbd5e1;
-        margin-bottom: 7px;
-      }
-      .poll-presets {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr) 74px;
-        gap: 5px;
-        align-items: center;
-      }
-      .poll-custom-input {
-        width: 100%;
-        background: #0a0f18;
-        border: 1px solid #2b3a55;
-        border-radius: 7px;
-        color: var(--amber);
-        text-align: center;
-        padding: 4px 4px;
-        font-size: 11.5px;
-        font-weight: 700;
-      }
-      .err-alert-row {
-        margin-top: 9px;
-        padding-top: 9px;
-        border-top: 1px solid #1f2a40;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 11.5px;
-      }
-      .err-box {
-        margin-top: 9px;
-        background: rgba(246, 70, 93, 0.14);
-        border: 1px solid rgba(246, 70, 93, 0.42);
-        border-radius: 9px;
-        padding: 8px 10px;
-        font-size: 11.5px;
-        color: #fca5a5;
-        line-height: 1.5;
-      }
-
-      .switch {
-        position: relative;
-        width: 38px;
-        height: 21px;
-        display: inline-block;
-        flex-shrink: 0;
-      }
-      .switch input {
-        opacity: 0;
-        width: 0;
-        height: 0;
-      }
-      .slider {
-        position: absolute;
-        inset: 0;
-        background: #2b374f;
-        border-radius: 99px;
-        cursor: pointer;
-        transition: 0.2s;
-      }
-      .slider:before {
-        content: "";
-        position: absolute;
-        width: 15px;
-        height: 15px;
-        left: 3px;
-        top: 3px;
-        background: #fff;
-        border-radius: 50%;
-        transition: 0.2s;
-      }
-      .switch input:checked + .slider {
-        background: var(--amber);
-      }
-      .switch input:checked + .slider:before {
-        transform: translateX(17px);
-      }
-
-      .msg-card {
+      .box-card {
         background: #131a27;
         border: 1px solid #222e46;
-        border-left: 3px solid var(--amber);
-        border-radius: 10px;
-        padding: 10px 12px;
-        margin-bottom: 8px;
+        border-radius: 12px;
+        padding: 11px;
+        margin-bottom: 9px;
       }
-      .msg-card.type-trader { border-left-color: var(--green); }
-      .msg-card.type-spike { border-left-color: #f97316; }
-      .msg-card.type-error {
-        border-left-color: var(--red);
-        background: rgba(246, 70, 93, 0.08);
-        border-color: rgba(246, 70, 93, 0.35);
-      }
+      .section-pad { padding: 10px 11px; }
 
-      /* Chart tab minimal */
+      /* Tab 1: Chart */
       .cg-urlbar {
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 7px 10px;
-        background: #121826;
+        gap: 5px;
+        padding: 7px 9px;
+        background: #101622;
         border-bottom: 1px solid #1e293d;
-        font-size: 11px;
       }
       .cg-url {
         flex: 1;
         background: #0a0f18;
         border: 1px solid #243047;
         border-radius: 7px;
-        padding: 4px 8px;
+        padding: 5px 8px;
         color: #93c5fd;
         font-family: ui-monospace, Consolas, monospace;
+        font-size: 10.5px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -542,10 +361,11 @@
       .coin-strip {
         display: flex;
         gap: 6px;
-        padding: 8px 10px;
+        padding: 7px 9px;
         overflow-x: auto;
         background: #0f1420;
         border-bottom: 1px solid #1a2335;
+        align-items: center;
       }
       .coin-strip::-webkit-scrollbar { display: none; }
       .coin-chip {
@@ -553,109 +373,133 @@
         background: #141c2c;
         color: #cbd5e1;
         border-radius: 8px;
-        padding: 4px 9px;
+        padding: 5px 9px;
         font-size: 11px;
         font-weight: 600;
         cursor: pointer;
         white-space: nowrap;
+        transition: transform 0.1s;
       }
+      .coin-chip:active { transform: scale(0.95); }
       .coin-chip.active {
         border-color: var(--amber);
         background: rgba(240, 185, 11, 0.16);
         color: var(--amber);
       }
+      .mode-row {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 9px;
+        background: #0d121d;
+      }
+      .overlay-bar {
+        margin: 0 9px 6px;
+        padding: 6px 9px;
+        border-radius: 8px;
+        background: rgba(14, 203, 129, 0.12);
+        border: 1px solid rgba(14, 203, 129, 0.35);
+        font-size: 11px;
+        display: flex;
+        justify-content: space-between;
+      }
+      .webview-mock {
+        flex: 1;
+        margin: 0 8px 8px;
+        border-radius: 10px;
+        border: 1px solid #1f2a40;
+        background: #090d14;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        min-height: 410px;
+      }
 
-      /* Modal inside Phone */
+      /* Mode Selector Grid */
+      .seg-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 6px;
+      }
+
+      /* Tab 4: 老大 sanhe6.com Mobile Preview */
+      .sanhe-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 7px 9px;
+        background: #101622;
+        border-bottom: 1px solid #1e293d;
+      }
+      .sanhe-page {
+        padding: 12px;
+        background: #0f131b;
+        flex: 1;
+      }
+      .sanhe-page.desktop-raw {
+        font-size: 9px;
+        overflow-x: auto;
+      }
+      .sanhe-banner {
+        background: linear-gradient(135deg, #1d273b, #141c2c);
+        border: 1px solid #2b3a58;
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      .sanhe-post {
+        background: #141b28;
+        border: 1px solid #23304a;
+        border-radius: 10px;
+        padding: 11px;
+        margin-bottom: 9px;
+        cursor: pointer;
+      }
+      .sanhe-post:hover { border-color: var(--amber); }
+
+      /* Switch */
+      .switch { position: relative; width: 36px; height: 20px; display: inline-block; flex-shrink: 0; }
+      .switch input { opacity: 0; width: 0; height: 0; }
+      .slider { position: absolute; inset: 0; background: #2b374f; border-radius: 99px; cursor: pointer; transition: 0.2s; }
+      .slider:before { content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: 0.2s; }
+      .switch input:checked + .slider { background: var(--amber); }
+      .switch input:checked + .slider:before { transform: translateX(16px); }
+
+      /* Confirm Modal inside Phone */
       .modal-mask {
         position: absolute;
         inset: 0;
-        background: rgba(5, 8, 15, 0.8);
-        z-index: 50;
+        background: rgba(5, 8, 15, 0.78);
+        z-index: 90;
         display: none;
-        align-items: flex-end;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
       }
       .modal-mask.open { display: flex; }
-      .modal-sheet {
+      .modal-dialog {
         width: 100%;
         background: #141c2b;
-        border-top: 1px solid #2c3b58;
-        border-radius: 20px 20px 0 0;
-        padding: 16px 14px 20px;
-        max-height: 92%;
-        overflow-y: auto;
-      }
-      .modal-sheet h3 {
-        font-size: 15px;
-        margin-bottom: 10px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      .modal-live-strip {
-        background: rgba(14, 203, 129, 0.1);
-        border: 1px solid rgba(14, 203, 129, 0.35);
-        border-radius: 10px;
-        padding: 8px 11px;
-        margin-bottom: 11px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 12px;
-      }
-      .f-group { margin-bottom: 10px; }
-      .f-group label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-      .f-input, .f-select {
-        width: 100%;
-        background: #0b1019;
-        border: 1px solid #2a3752;
-        border-radius: 8px;
-        color: #fff;
-        padding: 8px 10px;
-        font-size: 13px;
-      }
-      .pct-row {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 6px;
-        margin-top: 6px;
-      }
-      .pct-btn {
-        background: #1b2538;
-        border: 1px solid #2b3a55;
-        color: #cbd5e1;
-        border-radius: 6px;
-        padding: 6px;
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-      .btn-full {
-        width: 100%;
-        border: none;
-        border-radius: 10px;
-        padding: 11px;
-        font-size: 13px;
-        font-weight: 700;
-        cursor: pointer;
-        background: var(--amber);
-        color: #111827;
-        margin-top: 6px;
+        border: 1px solid #2c3b58;
+        border-radius: 16px;
+        padding: 16px;
       }
 
-      /* Right Panel */
-      .side-panel { display: flex; flex-direction: column; gap: 16px; }
+      /* Right Demo Panel */
+      .side-panel { display: flex; flex-direction: column; gap: 15px; }
       .card {
         background: var(--panel);
         border: 1px solid var(--border);
         border-radius: 16px;
-        padding: 18px 20px;
+        padding: 16px 18px;
       }
-      .card h2 { font-size: 16px; margin-bottom: 8px; }
-      .card p.desc { font-size: 13px; color: var(--muted); line-height: 1.6; }
+      .card h2 { font-size: 16px; margin-bottom: 6px; }
+      .card p.desc { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
       .sim-grid {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
-        gap: 10px;
+        gap: 9px;
         margin-top: 12px;
       }
       .sim-btn {
@@ -663,680 +507,1010 @@
         border: 1px solid var(--border);
         color: var(--text);
         border-radius: 11px;
-        padding: 11px 12px;
+        padding: 10px 11px;
         text-align: left;
         cursor: pointer;
       }
       .sim-btn:hover { border-color: var(--amber); }
-      .sim-btn strong { display: block; font-size: 12.5px; margin-bottom: 3px; }
+      .sim-btn strong { display: block; font-size: 12.5px; margin-bottom: 2px; }
       .sim-btn span { font-size: 11px; color: var(--muted); }
-      .spec-list { list-style: none; margin-top: 10px; display: grid; gap: 9px; }
+      .spec-list { list-style: none; margin-top: 8px; display: grid; gap: 8px; }
       .spec-list li {
         background: #0f1420;
         border: 1px solid #202c43;
-        border-radius: 10px;
-        padding: 10px 12px;
-        font-size: 12.5px;
+        border-radius: 9px;
+        padding: 9px 11px;
+        font-size: 12px;
         line-height: 1.55;
       }
       .spec-list li b { color: var(--amber); }
-      .code-pill {
-        font-family: ui-monospace, Consolas, monospace;
-        font-size: 11px;
-        background: #1c2538;
-        color: #93c5fd;
-        padding: 1px 6px;
-        border-radius: 5px;
+      .toast-phone {
+        position: absolute;
+        bottom: 74px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(15, 23, 42, 0.94);
+        border: 1px solid #334155;
+        color: #f8fafc;
+        padding: 7px 14px;
+        border-radius: 99px;
+        font-size: 11.5px;
+        z-index: 95;
+        display: none;
+        white-space: nowrap;
       }
+      .toast-phone.show { display: block; }
     </style>
   </head>
   <body>
     <div class="workspace">
-      <!-- Left: Android Phone Simulator -->
+      <!-- Left: Android Phone Simulator with Physical Side Volume Keys -->
       <div class="phone-wrap">
-        <div id="phone" class="phone">
-          <div class="status-bar">
-            <div class="status-left">
-              <span id="clockText">23:42</span>
-              <span class="fg-dot"></span>
-              <span style="font-size:10px;color:#0ecb81">保活运行中</span>
-            </div>
-            <div class="status-right">
-              <span id="statusFeedTag">币安 WS</span>
-              <span>5G</span>
-              <span>🔋 63%</span>
-            </div>
-          </div>
+        <div class="phone-stage">
+          <button id="volUpBtn" class="vol-btn" title="模拟按手机音量+键（可停震）">+</button>
+          <button id="volDownBtn" class="vol-btn" title="模拟按手机音量-键（可停震）">−</button>
+          <div class="vol-hint">音量键(可停震)</div>
 
-          <!-- Android Heads-Up Local Notification Banner -->
-          <div id="headsUp" class="heads-up">
-            <div class="hu-top">
-              <span id="huChannel">⚠️ 熬鹰盯盘 · 跟单监控异常</span>
-              <span>刚刚</span>
+          <div id="phone" class="phone">
+            <!-- Android Status Bar -->
+            <div class="status-bar">
+              <div><b id="clockText">10:42</b> <span class="fg-dot"></span> <span style="color:#0ecb81;font-size:10px">保活中</span></div>
+              <div style="font-size:10.5px;color:#8a9bb5">5G · 66%</div>
             </div>
-            <div id="huTitle" class="hu-title">无法监视 熬鹰资本 跟单！</div>
-            <div id="huBody" class="hu-body">连续 3 次拉取失败：当前系统正忙。请增大轮询间隔或同步币安 Cookie</div>
-            <div class="hu-actions">
-              <button id="huPrimaryBtn" class="hu-btn hu-btn-primary" type="button">去熬鹰页排查</button>
-              <button id="huStopBtn" class="hu-btn hu-btn-ghost" type="button">停止震动</button>
-            </div>
-          </div>
 
-          <div class="screen">
-            <!-- TAB 1: CoinGlass -->
-            <div id="tab-chart" class="tab-pane">
-              <div class="cg-urlbar">
-                <div id="cgUrlText" class="cg-url">coinglass.com/zh/tv/Binance_BTCUSDT</div>
-                <button id="quickAddFromChart" class="btn-quick-alert" type="button">+ 盯当前币</button>
+            <!-- Emergency Stop Vibration Banner -->
+            <div id="vibStopBar" class="vib-stop-bar">
+              <span id="vibStopText">📳 正在连续震动 (剩余 118s) · 点此或按音量键立即停止</span>
+              <span style="background:rgba(0,0,0,0.28);padding:2px 8px;border-radius:6px">停止</span>
+            </div>
+
+            <!-- Heads-Up Notification -->
+            <div id="headsUp" class="heads-up">
+              <div id="huChan" style="font-size:10.5px;color:#f0b90b;margin-bottom:3px"></div>
+              <div id="huTitle" style="font-size:13.5px;font-weight:700;color:#fff"></div>
+              <div id="huBody" style="font-size:11.5px;color:#cbd5e1;margin-top:2px;line-height:1.4"></div>
+              <div style="margin-top:8px;display:flex;gap:7px">
+                <button id="huPrimaryBtn" class="btn-amber" type="button">查看</button>
+                <button id="huStopBtn" class="mini-btn" type="button">停止震动</button>
               </div>
-              <div id="coinStrip" class="coin-strip"></div>
-              <div style="padding:12px">
-                <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
-                  <div>
-                    <div id="heroSymbol" style="font-size:12px;color:#8a9bb5">BINANCE: BTCUSDT 永续</div>
-                    <span id="heroPrice" style="font-size:24px;font-weight:800;color:#0ecb81;font-variant-numeric:tabular-nums">95,420.5</span>
+            </div>
+
+            <div class="screen">
+              <!-- ==================== TAB 1: 看盘 ==================== -->
+              <div id="tab-chart" class="tab-pane">
+                <div class="cg-urlbar">
+                  <div id="cgUrlText" class="cg-url">legend.coinglass.com/zh?symbol=BINANCE:BTCUSDT</div>
+                  <button id="btnQuickAdd" class="btn-amber" type="button">+ 盯当前币</button>
+                  <button id="btnShowFloatRestore" class="mini-btn" style="display:none;color:#f0b90b" title="重新呼出看盘悬浮窗" type="button">⛶</button>
+                  <button id="btnCgRefresh" class="mini-btn" type="button">↻</button>
+                </div>
+
+                <!-- Quick Coin Strip: Click switches Legend & Heatmap, Long-Press deletes -->
+                <div id="coinStrip" class="coin-strip"></div>
+
+                <div class="mode-row">
+                  <button class="mini-btn cg-mode active" data-mode="tv" type="button">Legend K线</button>
+                  <button class="mini-btn cg-mode" data-mode="heatmap" type="button">爆仓热力</button>
+                  <button class="mini-btn cg-mode" data-mode="overview" type="button">币种全景</button>
+                  <div style="flex:1"></div>
+                  <b id="heroPrice" style="font-size:13.5px;color:#0ecb81;font-variant-numeric:tabular-nums">52,257.7</b>
+                  <span id="heroChg" style="font-size:11px;color:#0ecb81;font-weight:700">+1.82%</span>
+                </div>
+
+                <div id="traderOverlayBar" class="overlay-bar">
+                  <span>🦅 监控中(1位博主) · 长按上方币种可删除</span>
+                  <span style="color:#f0b90b">已持久化</span>
+                </div>
+
+                <!-- Simulated CoinGlass WebView (Legend / Heatmap / Overview) -->
+                <div class="webview-mock">
+                  <div id="wvHeader" style="padding:8px 10px;background:#101622;border-bottom:1px solid #1e283b;display:flex;justify-content:space-between;align-items:center;font-size:12px">
+                    <b id="wvTitle">CoinGlass Legend · Binance BTCUSDT</b>
+                    <span id="wvBadge" style="font-size:10px;color:#0ecb81">精准联动</span>
                   </div>
-                  <span class="pill pill-green">CoinGlass WebView</span>
-                </div>
-                <canvas id="klineCanvas" width="350" height="320" style="width:100%;border-radius:10px;border:1px solid #1f2a40;background:#0a0e16"></canvas>
-              </div>
-            </div>
-
-            <!-- TAB 2: Price Alerts -->
-            <div id="tab-alerts" class="tab-pane">
-              <div class="m-header">
-                <span class="m-title">价格点位盯盘</span>
-                <button id="openAlertModalBtn" class="btn-quick-alert" type="button">+ 新建点位</button>
-              </div>
-              <div class="section-pad">
-                <div class="service-banner">
-                  <div>
-                    <div style="font-size:13px;font-weight:700;color:#0ecb81">● 后台实时盯盘已保活</div>
-                    <div id="serviceSub" style="font-size:11px;color:#94a3b8;margin-top:2px">币安 WS 实时 · 最近更新 --</div>
-                  </div>
-                  <label class="switch">
-                    <input id="masterAlertSwitch" type="checkbox" checked />
-                    <span class="slider"></span>
-                  </label>
-                </div>
-                <div id="alertsContainer"></div>
-              </div>
-            </div>
-
-            <!-- TAB 3: AoYing Traders (Default Active for Review!) -->
-            <div id="tab-traders" class="tab-pane active">
-              <div class="m-header">
-                <span class="m-title">熬鹰多博主跟单</span>
-                <div style="display:flex;gap:6px">
-                  <button class="mini-btn" id="mockSyncCookieBtn" type="button">同步币安Cookie</button>
-                  <button class="btn-quick-alert" id="mockAddTraderBtn" type="button">+ 博主</button>
+                  <canvas id="chartCanvas" width="356" height="420" style="width:100%;flex:1;display:block"></canvas>
                 </div>
               </div>
 
-              <div class="section-pad">
-                <div class="box-card">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <div>
-                      <div id="traderPollTitle" style="font-size:13px;font-weight:700;color:#60a5fa">错峰轮询 #26 · 每 15 秒查 1 位</div>
-                      <div id="traderCookieSub" style="font-size:11px;color:#8a9bb5;margin-top:2px">公开免登模式 · 建议调大间隔或同步 Cookie</div>
+              <!-- ==================== TAB 2: 盯盘 ==================== -->
+              <div id="tab-alerts" class="tab-pane">
+                <div class="m-header">
+                  <span class="m-title">价格点位盯盘</span>
+                  <button class="btn-amber" id="btnAddAlertMock" type="button">+ 新建点位</button>
+                </div>
+                <div class="section-pad">
+                  <div class="box-card" style="background:rgba(14,203,129,0.09);border-color:rgba(14,203,129,0.35)">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <div>
+                        <div style="font-size:13px;font-weight:700;color:#0ecb81">● 后台实时盯盘已保活</div>
+                        <div style="font-size:11px;color:#94a3b8;margin-top:2px">币安 WS + REST + OKX 三重热备</div>
+                      </div>
+                      <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
                     </div>
-                    <div style="display:flex;align-items:center;gap:7px">
-                      <button class="mini-btn" id="btnManualTraderPoll" type="button">刷新</button>
-                      <label class="switch">
-                        <input id="traderMasterSwitch" type="checkbox" checked />
-                        <span class="slider"></span>
-                      </label>
+                    <div style="margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">
+                      <div style="font-size:11px;color:#cbd5e1">🎯 币子盯盘提醒方式（均匀震动 3 次）：</div>
+                      <div class="seg-row" id="coinModeRowAlerts"></div>
                     </div>
                   </div>
+                  <div id="alertsList"></div>
+                </div>
+              </div>
 
-                  <!-- NEW: Polling Interval Controls -->
-                  <div class="poll-row">
-                    <div class="poll-head">
-                      <span>⏱ 跟单查询轮询间隔（防“系统正忙”限流）</span>
-                      <b id="pollCycleBadge" style="color:#f0b90b">当前 15s / 次</b>
+              <!-- ==================== TAB 3: 熬鹰 ==================== -->
+              <div id="tab-traders" class="tab-pane">
+                <div class="m-header">
+                  <span class="m-title">熬鹰多博主跟单</span>
+                  <div style="display:flex;gap:5px">
+                    <button class="mini-btn" type="button">同步Cookie</button>
+                    <button class="btn-amber" type="button">+ 博主</button>
+                  </div>
+                </div>
+                <div class="section-pad">
+                  <div class="box-card">
+                    <div style="font-size:13px;font-weight:700;color:#60a5fa">错峰轮询 #41 (每10s) · 熬鹰资本</div>
+                    <div style="font-size:11px;color:#0ecb81;margin-top:2px">已同步币安登录态Cookie · 持仓差分兜底就绪</div>
+
+                    <!-- Trader Open-Order Notify Mode (4-way) -->
+                    <div style="margin-top:10px;padding-top:9px;border-top:1px solid #1f2a40">
+                      <div style="font-size:11.5px;font-weight:700;color:#e6edf7">🦅 博主开单提醒（连震2次×3组）</div>
+                      <div style="font-size:10.5px;color:#8a9bb5;margin-top:1px">与下方“报错通知”完全独立，互不干扰</div>
+                      <div class="seg-row" id="traderModeRowTraders"></div>
                     </div>
-                    <div class="poll-presets">
-                      <button class="mini-btn poll-preset-btn" data-sec="10" type="button">10秒</button>
-                      <button class="mini-btn poll-preset-btn active" data-sec="15" type="button">15秒(稳)</button>
-                      <button class="mini-btn poll-preset-btn" data-sec="30" type="button">30秒</button>
-                      <button class="mini-btn poll-preset-btn" data-sec="60" type="button">60秒</button>
-                      <input id="customPollSec" class="poll-custom-input" type="number" min="5" max="300" value="15" title="自定义秒数" />
+
+                    <!-- Trader Failure Error Notify Mode (Independent 2-way!) -->
+                    <div style="margin-top:10px;padding-top:9px;border-top:1px solid #1f2a40">
+                      <div style="display:flex;justify-content:space-between;align-items:center">
+                        <div>
+                          <div style="font-size:11.5px;font-weight:700;color:#fca5a5">🚨 无法监视博主跟单报错提醒（独立设置）</div>
+                          <div style="font-size:10px;color:#8a9bb5">仅支持「通知+震动 / 仅通知」，绝不连震 2 分钟</div>
+                        </div>
+                        <label class="switch"><input id="errEnableSw" type="checkbox" checked /><span class="slider"></span></label>
+                      </div>
+                      <div class="seg-row" id="errorModeRowTraders"></div>
                     </div>
                   </div>
 
-                  <!-- NEW: Error Alert Toggle -->
-                  <div class="err-alert-row">
-                    <div>
-                      <div style="color:#e2e8f0;font-weight:600">🚨 无法监视博主跟单时发消息报错</div>
-                      <div style="font-size:10.5px;color:#8a9bb5;margin-top:1px">连续失败 3 次即本地强通知 + 震动（同故障不刷屏）</div>
+                  <div class="box-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <b>熬鹰资本 <span style="font-size:11px;color:#8a9bb5">#7856</span></b>
+                      <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
                     </div>
-                    <label class="switch">
-                      <input id="traderErrAlertSwitch" type="checkbox" checked />
-                      <span class="slider"></span>
-                    </label>
+                    <div style="font-size:11px;color:#cbd5e1;margin-top:6px">最新操作：【开空】ANTUSDT · 均价 114.90 · 10.00万 U</div>
                   </div>
+                </div>
+              </div>
 
-                  <!-- Live Error Box -->
-                  <div id="traderErrBox" class="err-box" style="display:none"></div>
+              <!-- ==================== TAB 4: 老大 (真实 sanhe6.com 手机适配完整版) ==================== -->
+              <div id="tab-laoda" class="tab-pane active">
+                <div class="sanhe-toolbar">
+                  <button id="sanheBackBtn" class="mini-btn" type="button">←</button>
+                  <div class="cg-url" id="sanheUrlBar">www.sanhe6.com</div>
+                  <button id="sanheAiBtn" class="mini-btn" style="color:#60a5fa" type="button">🤖 AI</button>
+                  <button id="sanheMobileToggle" class="mini-btn active" type="button">📱 适配:开</button>
                 </div>
 
-                <!-- Traders List -->
-                <div id="tradersList"></div>
+                <!-- Native Mobile Quick Nav solving sanhe6.com hidden mobile controls -->
+                <div class="coin-strip" id="sanheSubNav">
+                  <button class="coin-chip sh-nav active" data-page="home" type="button">🏠 首页</button>
+                  <button class="coin-chip sh-nav" data-page="strategy" type="button">📈 交易策略</button>
+                  <button class="coin-chip sh-nav" data-page="tech" type="button">📚 交易技术</button>
+                  <button class="coin-chip sh-nav" data-page="moments" type="button">💬 瞬间动态</button>
+                  <button class="coin-chip sh-nav" data-page="panel" type="button">🔍 搜索/动态</button>
+                  <button class="coin-chip sh-nav" data-page="login" type="button">👤 登录态</button>
+                </div>
 
-                <div style="font-size:12px;color:#8a9bb5;margin:10px 0 8px">最新开平单动态（点币种直达 CoinGlass）</div>
-                <div id="ordersList"></div>
+                <div id="sanheContent" class="sanhe-page"></div>
+              </div>
+
+              <!-- ==================== TAB 5: 消息 ==================== -->
+              <div id="tab-messages" class="tab-pane">
+                <div class="m-header">
+                  <span class="m-title">本地消息中心</span>
+                  <div style="display:flex;gap:5px">
+                    <button id="btnMarkAllRead" class="btn-amber" type="button">✓ 一键已读</button>
+                    <button id="btnClearMsgs" class="mini-btn danger" type="button">清空</button>
+                  </div>
+                </div>
+                <div class="section-pad">
+                  <div class="box-card">
+                    <div style="font-size:12px;font-weight:700;margin-bottom:4px">① 🎯 币子盯盘（均匀震动 3 次）</div>
+                    <div class="seg-row" id="coinModeRowMsg"></div>
+
+                    <div style="font-size:12px;font-weight:700;margin-top:10px;padding-top:8px;border-top:1px solid #1f2a40;margin-bottom:4px">② 🦅 博主开单跟单（连震 2 次 × 3 组）</div>
+                    <div class="seg-row" id="traderModeRowMsg"></div>
+
+                    <div style="font-size:12px;font-weight:700;margin-top:10px;padding-top:8px;border-top:1px solid #1f2a40;margin-bottom:4px;color:#fca5a5">③ 🚨 无法监视跟单报错（独立设置）</div>
+                    <div class="seg-row" id="errorModeRowMsg"></div>
+
+                    <div style="margin-top:10px;padding-top:8px;border-top:1px solid #1f2a40;display:flex;justify-content:space-between;align-items:center">
+                      <div>
+                        <div style="font-size:12px;font-weight:700;color:#0ecb81">🔊 按任意音量键立即停止震动</div>
+                        <div style="font-size:10px;color:#8a9bb5">连震 2 分钟期间，按音量+或音量-秒停震</div>
+                      </div>
+                      <label class="switch"><input id="volKeyStopSw" type="checkbox" checked /><span class="slider"></span></label>
+                    </div>
+                  </div>
+                  <div id="messagesList"></div>
+                </div>
               </div>
             </div>
 
-            <!-- TAB 4: Messages -->
-            <div id="tab-messages" class="tab-pane">
-              <div class="m-header">
-                <span class="m-title">本地消息中心</span>
-                <button id="clearUnreadBtn" class="mini-btn" type="button">全部已读</button>
+            <!-- Draggable Floating Ball (Only on 看盘 Tab) -->
+            <div id="floatContainer" class="float-container">
+              <div id="floatMenu" class="float-menu">
+                <button id="floatWatchBtn" class="float-opt float-opt-watch" type="button">📈 看盘</button>
+                <button id="floatExitBtn" class="float-opt float-opt-exit" type="button">✕ 退出</button>
               </div>
-              <div class="section-pad">
-                <div style="display:flex;gap:5px;overflow-x:auto;margin-bottom:10px">
-                  <button class="coin-chip active" data-filter="all" type="button">全部</button>
-                  <button class="coin-chip" data-filter="price" type="button">🎯 点位</button>
-                  <button class="coin-chip" data-filter="trader" type="button">🦅 熬鹰</button>
-                  <button class="coin-chip" data-filter="error" type="button">⚠️ 异常报错</button>
-                </div>
-                <div id="messagesContainer"></div>
+              <div id="floatBall" class="float-ball" title="拖动可贴边，点击展开看盘/退出">
+                <span>悬浮</span>
+                <span style="font-size:9px">看盘</span>
               </div>
             </div>
-          </div>
 
-          <nav class="bottom-nav">
-            <button class="nav-item" data-tab="chart" type="button"><span class="ico">📈</span><span>看盘</span></button>
-            <button class="nav-item" data-tab="alerts" type="button"><span class="ico">🎯</span><span>盯盘</span></button>
-            <button class="nav-item active" data-tab="traders" type="button"><span class="ico">🦅</span><span>熬鹰</span></button>
-            <button class="nav-item" data-tab="messages" type="button">
-              <span class="ico">🔔</span><span>消息</span>
-              <span id="msgBadge" class="nav-badge show">2</span>
-            </button>
-          </nav>
+            <!-- 5-Tab Bottom Nav -->
+            <nav id="bottomNav" class="bottom-nav">
+              <button class="nav-item" data-tab="chart" type="button"><span class="ico">📈</span><span>看盘</span></button>
+              <button class="nav-item" data-tab="alerts" type="button"><span class="ico">🎯</span><span>盯盘</span></button>
+              <button class="nav-item" data-tab="traders" type="button"><span class="ico">🦅</span><span>熬鹰</span></button>
+              <button class="nav-item active" data-tab="laoda" type="button"><span class="ico">👑</span><span>老大</span></button>
+              <button class="nav-item" data-tab="messages" type="button">
+                <span class="ico">🔔</span><span>消息</span>
+                <span id="msgBadge" class="nav-badge show">2</span>
+              </button>
+            </nav>
 
-          <!-- Shared Add / Edit Price Alert Modal -->
-          <div id="alertModal" class="modal-mask">
-            <div class="modal-sheet">
-              <h3>
-                <span id="modalTitle">新建价格点位预警</span>
-                <button id="closeAlertModal" class="mini-btn" type="button">关闭</button>
-              </h3>
-              <div class="modal-live-strip">
-                <div>
-                  <div style="font-size:10px;color:#8a9bb5">当前实时现价（每秒自动刷新）</div>
-                  <div id="modalLivePrice" style="font-size:17px;font-weight:800;color:#0ecb81">95,420.5 USDT</div>
-                </div>
-                <div style="text-align:right">
-                  <div id="modalLiveChg" style="font-size:12px;font-weight:700;color:#0ecb81">+2.34%</div>
-                  <div id="modalLiveSrc" style="font-size:10px;color:#93c5fd">币安 WS 实时</div>
+            <!-- In-Phone Delete Coin Confirm Modal -->
+            <div id="deleteModal" class="modal-mask">
+              <div class="modal-dialog">
+                <div style="font-size:14px;font-weight:700;margin-bottom:6px">删除自选币种</div>
+                <div id="deleteModalText" style="font-size:12.5px;color:#cbd5e1;margin-bottom:14px">确认删除 DOGEUSDT？</div>
+                <div style="display:flex;justify-content:flex-end;gap:8px">
+                  <button id="cancelDelBtn" class="mini-btn" type="button">取消</button>
+                  <button id="confirmDelBtn" class="btn-amber" style="background:#f6465d;color:#fff" type="button">确认删除</button>
                 </div>
               </div>
-              <div class="f-group">
-                <label>合约币种</label>
-                <input id="mSymbol" class="f-input" type="text" value="BTCUSDT" />
-              </div>
-              <div class="f-group">
-                <label>触发条件</label>
-                <select id="mCond" class="f-select">
-                  <option value="GTE">价格突破 ≥ 目标点位</option>
-                  <option value="LTE">价格跌破 ≤ 目标点位</option>
-                  <option value="SPIKE">1分钟插针异动 ≥ (%)</option>
-                </select>
-              </div>
-              <div class="f-group">
-                <label id="mTargetLabel">目标点位 (USDT)</label>
-                <input id="mTarget" class="f-input" type="number" step="any" />
-                <div class="pct-row">
-                  <button class="pct-btn" data-pct="-2" style="color:#f6465d" type="button">-2%</button>
-                  <button class="pct-btn" data-pct="-0.5" style="color:#f6465d" type="button">-0.5%</button>
-                  <button class="pct-btn" data-pct="0.5" style="color:#0ecb81" type="button">+0.5%</button>
-                  <button class="pct-btn" data-pct="2" style="color:#0ecb81" type="button">+2%</button>
-                </div>
-              </div>
-              <div class="f-group">
-                <label>触发频率</label>
-                <select id="mRepeat" class="f-select">
-                  <option value="ONCE">单次触发</option>
-                  <option value="COOLDOWN_5M">冷却5分钟重复</option>
-                </select>
-              </div>
-              <div class="f-group">
-                <label>提醒备注</label>
-                <input id="mNote" class="f-input" type="text" placeholder="如：关键压力位" />
-              </div>
-              <button id="saveAlertBtn" class="btn-full" type="button">保存并立即启动监听</button>
             </div>
+
+            <div id="phoneToast" class="toast-phone"></div>
           </div>
         </div>
       </div>
 
-      <!-- Right: Full v1.1 Demo Controls & Changelog -->
+      <!-- Right: Interactive Testing Console -->
       <div class="side-panel">
         <div class="card">
-          <h2>✅ v1.1 完整改动交互演示（确认后立刻改安卓代码）</h2>
+          <h2>🧪 v1.3 交互原型验收台（全部 5 大功能可直接实测）</h2>
           <p class="desc">
-            左侧默认停在 <b>「熬鹰」</b> 页，可直接点 <b>10秒 / 15秒 / 30秒 / 60秒</b> 或手动输入秒数调节跟单轮询间隔；切到 <b>「盯盘」</b> 页可体验实时现价 + <b>编辑</b> 按钮；切到 <b>「消息」</b> 页可看 <b>⚠️ 异常报错</b> 独立分类。
+            你现在可以直接在左侧手机上把 5 项新功能全点一遍：
+            ① 拖动右下角黄色<b>「悬浮看盘」球</b>并点开试<b>「看盘」(藏底部栏)</b> / <b>「退出」(显底部栏+藏悬浮球+顶部出 ⛶ 呼出)</b>；
+            ② <b>长按顶部任意币种</b>弹出删除确认，<b>单击币种</b>看下方 Legend K线 与 爆仓热力图 同步精准切币；
+            ③ 点底部第 4 个 <b>「👑 老大」</b> 体验 <b>sanhe6.com</b> 手机适配排版；
+            ④ 试下面 4 个触发按钮，体验<b>连续震动 2 分钟</b>后点手机右侧的<b>实体音量 `+` / `−` 键</b>立刻停震！
           </p>
+
           <div class="sim-grid">
-            <button id="btnSimTraderError" class="sim-btn" type="button">
-              <strong>🚨 模拟无法监视博主跟单（报错 + 震动）</strong>
-              <span>模拟连续 3 次遇到“系统正忙/WAF” → 发本地报错通知 + 震动 + 写入消息</span>
+            <button id="simCoin2m" class="sim-btn" type="button">
+              <strong>🎯 测币子盯盘（按当前币子模式触发）</strong>
+              <span>若选“连震2分钟”，按右侧音量 `+`/`−` 键立即停震</span>
             </button>
-            <button id="btnSimTraderRecover" class="sim-btn" type="button">
-              <strong>✅ 模拟跟单监控恢复正常</strong>
-              <span>清除红框错误、重置失败计数并记录恢复状态</span>
+            <button id="simTrader2m" class="sim-btn" type="button">
+              <strong>🦅 测博主开单（按当前博主模式触发）</strong>
+              <span>体验“连震2次×3组” / 2分钟连震 / 每5分复提醒</span>
             </button>
-            <button id="btnSimEditAlert" class="sim-btn" type="button">
-              <strong>✏️ 切「盯盘」并打开「编辑」点位弹窗</strong>
-              <span>查看删除旁边的编辑按钮 + 弹窗内实时现价</span>
+            <button id="simTraderErr" class="sim-btn" type="button">
+              <strong>🚨 测跟单无法监视报错（走独立设置）</strong>
+              <span>验证报错绝不受“博主2分钟连震”影响，仅走通知+震动/仅通知</span>
             </button>
-            <button id="btnSimPriceHit" class="sim-btn" type="button">
-              <strong>🎯 模拟 BTC 点位触发报警</strong>
-              <span>验证实时行情穿线触发通知 + 强震动</span>
+            <button id="simOpenLaoda" class="sim-btn" type="button">
+              <strong>👑 切到「老大」页（sanhe6.com 手机适配）</strong>
+              <span>可点文章详情、后退，并对比“手机适配开/关”排版差异</span>
             </button>
           </div>
         </div>
 
         <div class="card">
-          <h2>📋 确认后本次 v1.1 安卓升级全部清单</h2>
+          <h2>✅ 待你确认的 5 项原型清单（确认后立刻改 `软件app/` 并出 v1.3.0 APK）</h2>
           <ul class="spec-list">
-            <li>
-              <b>1. 跟单轮询间隔可自由调节（默认从 5s 改为 15s）：</b>
-              在「熬鹰」页直接提供 <span class="code-pill">10s / 15s / 30s / 60s</span> 快捷按钮 + 自定义输入框（5~300秒），持久化保存并实时生效；遇“当前系统正忙”自动触发阶梯退避冷却（30s → 60s → 120s）。
-            </li>
-            <li>
-              <b>2. 无法监视博主跟单时主动发信息报错：</b>
-              新增「异常报错开关」，连续拉取失败达到 <b>3 次</b>（如系统正忙、WAF 202/403、断网、Cookie 失效）自动触发<b>手机本地通知 + 震动</b>并写入「消息」Tab 的 <span class="code-pill">⚠️ 异常报错</span> 分类；同一轮故障只报 1 次防刷屏（10 分钟仍未恢复再补报一次），点通知直达「熬鹰」页排查或同步 Cookie。
-            </li>
-            <li>
-              <b>3. 彻底修复盯盘现价“等待行情...”与不报警：</b>
-              升级币安合约流地址为 <span class="code-pill">wss://fstream.binance.com/market/ws/!miniTicker@arr</span> + 首屏 REST 秒拉 + 断流 5 秒自动降级 <b>币安 REST 3秒轮询</b> + <b>OKX 合约备用源</b> 三重热备。
-            </li>
-            <li>
-              <b>4. 盯盘卡片新增「编辑」+ 弹窗实时现价：</b>
-              删除旁加 <b>编辑</b> 按钮，复用新建弹窗并回填全部参数；弹窗内实时订阅并刷新所填币种的现价。
-            </li>
+            <li><b>1. 看盘悬浮窗与底部栏联动：</b> 进看盘页时底部栏与可拖动悬浮球同在；点悬浮球展开「看盘」(隐藏底部栏、留悬浮球) 与「退出」(显底部栏、藏悬浮球，顶部刷新旁出现 <b>⛶</b> 随时呼回)；切非看盘页悬浮球自动消失。</li>
+            <li><b>2. 顶部自选币种长按删 + 全视图切币：</b> 长按币种弹确认删除并永久保存；点任意币，Legend K线、爆仓热力图、币种全景全部切到对应币种。</li>
+            <li><b>3. 三套独立提醒配置：</b> 币子盯盘（仅通知 / 单次均匀3震 / 连震2分钟）；博主开单（仅通知 / 单次连2×3 / 连震2分钟 / 每5分未读复提醒）；无法监视报错（独立仅通知 / 通知+震动）。</li>
+            <li><b>4. 按任意音量键立即停震：</b> 手机设置项默认开启，连震期间按音量+或音量-瞬间停震，叠加顶部红色急停条与通知栏停震按钮。</li>
+            <li><b>5. 底部第 4 Tab「老大」：</b> 独立常驻 WebView 直连 <b>https://www.sanhe6.com/</b>，注入手机自适应排版 CSS（防横滚/字小），支持一键开关原版排版与站内返回键后退。</li>
           </ul>
         </div>
       </div>
     </div>
 
     <script>
+      const COIN_MODES = [
+        { k: "ONLY", l: "仅通知" },
+        { k: "ONCE", l: "单次震动(均3)" },
+        { k: "LOOP_2M", l: "连震2分钟" }
+      ];
+      const TRADER_MODES = [
+        { k: "ONLY", l: "仅通知" },
+        { k: "ONCE", l: "单次震动" },
+        { k: "LOOP_2M", l: "连震2分钟" },
+        { k: "REPEAT_5M", l: "每5分复提醒" }
+      ];
+      const ERROR_MODES = [
+        { k: "VIB", l: "通知+震动" },
+        { k: "ONLY", l: "仅通知" }
+      ];
+
       const state = {
-        activeTab: "traders",
+        activeTab: "laoda",
+        cgMode: "tv",
         currentSymbol: "BTCUSDT",
-        editingAlertId: null,
-        pollIntervalSec: 15,
-        consecutiveTraderErrs: 0,
-        traderErrorMsg: "",
-        hasCookie: false,
-        msgFilter: "all",
-        unreadCount: 2,
-        huAction: "traders",
-        lastHuSymbol: "BTCUSDT",
-        vibTimer: null,
-        huTimer: null,
+        quickCoins: ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "PEPEUSDT", "EVAAUSDT"],
         prices: {
-          BTCUSDT: { price: 95420.5, chg: 2.34, dec: 1 },
-          ETHUSDT: { price: 3348.2, chg: -0.86, dec: 2 },
-          SOLUSDT: { price: 218.65, chg: 4.12, dec: 2 },
-          ANTUSDT: { price: 109.62, chg: -1.14, dec: 2 }
+          BTCUSDT: { p: 52257.7, c: 1.82, d: 1 },
+          ETHUSDT: { p: 1599.1, c: -1.45, d: 1 },
+          SOLUSDT: { p: 68.60, c: 3.12, d: 2 },
+          DOGEUSDT: { p: 0.0567, c: -0.94, d: 4 },
+          PEPEUSDT: { p: 0.00000332, c: 4.55, d: 8 },
+          EVAAUSDT: { p: 12.86, c: -22.47, d: 2 }
         },
-        alerts: [
-          { id: 1, symbol: "BTCUSDT", cond: "GTE", target: 96000, repeat: "ONCE", note: "突破前高阻力位", enabled: true, triggered: false },
-          { id: 2, symbol: "BTCUSDT", cond: "LTE", target: 94200, repeat: "COOLDOWN_5M", note: "回踩熬鹰成本区", enabled: true, triggered: false },
-          { id: 3, symbol: "ETHUSDT", cond: "LTE", target: 3280, repeat: "ONCE", note: "日内防守位", enabled: true, triggered: false }
-        ],
-        orders: [
-          { badge: "开空", color: "#f0b90b", symbol: "ANTUSDT", trader: "熬鹰资本", detail: "均价 109.57 | 数量 2,214.46 ANT | 总额 24.26万 U", time: "12-02 22:32:18" },
-          { badge: "开空", color: "#f0b90b", symbol: "ANTUSDT", trader: "熬鹰资本", detail: "均价 109.54 | 数量 2,245.88 ANT | 总额 24.60万 U", time: "12-02 22:32:09" }
-        ],
+        immersiveNavHidden: false,
+        floatDismissedByExit: false,
+        coinMode: "LOOP_2M",
+        traderMode: "LOOP_2M",
+        errorMode: "ONLY",
+        volKeyStop: true,
+        sanheMobileAdapt: true,
+        sanhePage: "home",
+        sanheLoggedIn: false,
+        sanheAiOpen: false,
+        sanheHistory: [],
+        sanheArticleId: null,
+        pendingDeleteCoin: null,
+        vibrating: false,
+        vibRemainSec: 0,
+        vibInterval: null,
+        huTimer: null,
+        unread: 2,
         messages: [
-          {
-            id: 201,
-            type: "error",
-            symbol: "BTCUSDT",
-            title: "⚠️ 跟单监测异常 | 熬鹰资本",
-            body: "连续 3 次无法拉取博主跟单数据。\n原因：币安业务返回「当前系统正忙。请稍后重试。」\n建议：已将轮询间隔调至 15 秒以上，或点「同步币安Cookie」提升稳定性。",
-            time: "23:39:05",
-            unread: true
-          },
-          {
-            id: 202,
-            type: "price",
-            symbol: "BTCUSDT",
-            title: "🎯 点位触发 · BTCUSDT 跌破 94,000",
-            body: "实时现价 93,985.0 USDT · 已强震 5 次",
-            time: "23:18:04",
-            unread: true
-          }
+          { id: 1, type: "trader", title: "🦅 熬鹰资本 · 【开空】ANTUSDT", body: "均价 114.90 | 数量 870.32 ANT | 总额 10.00万 U", label: "博主连震2分钟", time: "10:21:47", unread: true },
+          { id: 2, type: "price", title: "🎯 EVAAUSDT 跌破 6.800", body: "实时现价 6.782 USDT · 目标 ≤ 6.800", label: "币子均匀震动3次", time: "10:04:12", unread: true }
         ]
       };
 
-      const normSym = (raw) => {
-        const s = String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || "BTCUSDT";
-        return s.endsWith("USDT") || s.endsWith("USDC") ? s : s + "USDT";
-      };
-      const fmtPrice = (sym, v) => {
-        const dec = state.prices[sym]?.dec ?? (v >= 1000 ? 1 : v >= 10 ? 2 : 4);
-        return Number(v).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
-      };
-      const nowHMS = () => new Date().toTimeString().slice(0, 8);
+      const SANHE_STRATEGY_POSTS = [
+        { id: 101, cat: "交易策略", gated: true, title: "12月热点山寨庄家动向与日内开单点位共享", meta: "jiao-yi-xun-xi · 18分钟前 · 登录后可见", body: "【已登录解锁完整正文】\n\n手机端适配已自动隐藏空白占位、收拢防遮挡悬浮图标并优化正文排版。\n\n• 关注区间：BTC 51,200~54,800 流动性清算带\n• 操作节奏：回踩关键支撑再分批介入，严控止损。" },
+        { id: 102, cat: "交易策略", gated: true, title: "BTC / ETH 多空持仓异动与美盘前洗盘预判", meta: "jiao-yi-xun-xi · 2小时前 · 登录后可见", body: "【已登录解锁完整正文】\n\n资金费率与持仓量背离时注意短线插针，配合本软件「盯盘」点位可做到毫秒级震动提醒。" }
+      ];
+      const SANHE_TECH_POSTS = [
+        { id: 201, cat: "交易技术", gated: false, title: "告知三和社区全体成员书（社区公告与交流群）", meta: "jiao-yi-xin-de · 公开置顶", body: "神之三和（天和 · 地和 · 人和）官方交易社区。\n\n站内完整支持：公告弹窗、交易策略、交易技术、走心评论、留言板（/liu-yan-ban）、全站动态搜索与三和币研 AI。" },
+        { id: 202, cat: "交易技术", gated: true, title: "订单流足迹图与庄家挂单墙实战识别手法", meta: "jiao-yi-xin-de · 登录后可见", body: "【已登录解锁完整正文】\n\n结合 CoinGlass Legend 的清算热力图与盘口深度变化，识别真突破与诱多出货。" }
+      ];
 
-      function triggerHeadsUp({ isError = false, channel, title, body, primaryText, action, symbol, msgType }) {
+      function fmt(sym, v) {
+        const d = state.prices[sym]?.d ?? 2;
+        return Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+      }
+      function showToast(msg) {
+        const t = document.getElementById("phoneToast");
+        t.textContent = msg;
+        t.classList.add("show");
+        clearTimeout(t._tm);
+        t._tm = setTimeout(() => t.classList.remove("show"), 2400);
+      }
+
+      /* ===== Floating Ball & Bottom Nav Logic ===== */
+      function syncFloatAndNavVisibility() {
+        const isChart = state.activeTab === "chart";
+        const nav = document.getElementById("bottomNav");
+        const floatBox = document.getElementById("floatContainer");
+        const restoreBtn = document.getElementById("btnShowFloatRestore");
+
+        if (!isChart) {
+          // Non-chart tab: floating window disappears, bottom nav always visible
+          nav.classList.remove("hidden-nav");
+          floatBox.classList.add("hidden-float");
+          document.getElementById("floatMenu").classList.remove("open");
+          restoreBtn.style.display = "none";
+          return;
+        }
+
+        // On Chart tab:
+        nav.classList.toggle("hidden-nav", state.immersiveNavHidden);
+        floatBox.classList.toggle("hidden-float", state.floatDismissedByExit);
+        restoreBtn.style.display = state.floatDismissedByExit ? "inline-flex" : "none";
+      }
+
+      function switchTab(tab) {
+        const wasChart = state.activeTab === "chart";
+        state.activeTab = tab;
+        // Returning from non-chart tab to chart brings back floating ball automatically
+        if (!wasChart && tab === "chart") {
+          state.floatDismissedByExit = false;
+          state.immersiveNavHidden = false;
+        }
+        document.querySelectorAll(".tab-pane").forEach((el) => el.classList.remove("active"));
+        document.getElementById(`tab-${tab}`).classList.add("active");
+        document.querySelectorAll(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.tab === tab));
+        syncFloatAndNavVisibility();
+        if (tab === "chart") drawWebViewCanvas();
+        if (tab === "laoda") renderSanhePage();
+      }
+
+      // Draggable Floating Ball + Click Toggle Menu
+      (function initDraggableFloat() {
+        const box = document.getElementById("floatContainer");
+        const ball = document.getElementById("floatBall");
         const phone = document.getElementById("phone");
-        phone.classList.add("vibrating");
-        if (navigator.vibrate) navigator.vibrate([400, 160, 400, 160, 400]);
-        clearTimeout(state.vibTimer);
-        state.vibTimer = setTimeout(() => phone.classList.remove("vibrating"), 2300);
+        let dragging = false, moved = false, startX = 0, startY = 0, origRight = 10, origBottom = 84;
 
+        ball.addEventListener("pointerdown", (e) => {
+          dragging = true; moved = false;
+          startX = e.clientX; startY = e.clientY;
+          origRight = parseFloat(getComputedStyle(box).right) || 10;
+          origBottom = parseFloat(getComputedStyle(box).bottom) || 84;
+          ball.setPointerCapture(e.pointerId);
+        });
+        ball.addEventListener("pointermove", (e) => {
+          if (!dragging) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+          if (!moved) return;
+          const maxR = phone.clientWidth - 62;
+          const maxB = phone.clientHeight - 130;
+          const nextR = Math.max(8, Math.min(maxR, origRight - dx));
+          const nextB = Math.max(20, Math.min(maxB, origBottom - dy));
+          box.style.right = `${nextR}px`;
+          box.style.bottom = `${nextB}px`;
+        });
+        ball.addEventListener("pointerup", () => {
+          if (!dragging) return;
+          dragging = false;
+          if (!moved) {
+            document.getElementById("floatMenu").classList.toggle("open");
+          } else {
+            // Snap to nearest horizontal edge
+            const curR = parseFloat(box.style.right) || 10;
+            const mid = (phone.clientWidth - 56) / 2;
+            box.style.right = curR > mid ? `${phone.clientWidth - 60}px` : "10px";
+          }
+        });
+      })();
+
+      document.getElementById("floatWatchBtn").onclick = () => {
+        state.immersiveNavHidden = true;
+        state.floatDismissedByExit = false;
+        document.getElementById("floatMenu").classList.remove("open");
+        syncFloatAndNavVisibility();
+        showToast("已进入沉浸看盘（底部栏已隐藏）");
+      };
+      document.getElementById("floatExitBtn").onclick = () => {
+        state.immersiveNavHidden = false;
+        state.floatDismissedByExit = true;
+        document.getElementById("floatMenu").classList.remove("open");
+        syncFloatAndNavVisibility();
+        showToast("已退出沉浸看盘（顶部 ⛶ 可再次呼出悬浮窗）");
+      };
+      document.getElementById("btnShowFloatRestore").onclick = () => {
+        state.floatDismissedByExit = false;
+        syncFloatAndNavVisibility();
+      };
+
+      /* ===== Quick Coin Strip: Click switches Legend & Heatmap, Long-Press Deletes ===== */
+      function renderCoinStrip() {
+        const strip = document.getElementById("coinStrip");
+        strip.innerHTML = "";
+        state.quickCoins.forEach((sym) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `coin-chip ${sym === state.currentSymbol ? "active" : ""}`;
+          const base = sym.replace("USDT", "");
+          const p = state.prices[sym]?.p ?? 10;
+          btn.textContent = `${base} ${fmt(sym, p)}`;
+
+          let pressTimer = null;
+          let longPressed = false;
+          const startPress = () => {
+            longPressed = false;
+            pressTimer = setTimeout(() => {
+              longPressed = true;
+              askDeleteCoin(sym);
+            }, 520);
+          };
+          const cancelPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+
+          btn.addEventListener("pointerdown", startPress);
+          btn.addEventListener("pointerup", cancelPress);
+          btn.addEventListener("pointerleave", cancelPress);
+          btn.addEventListener("contextmenu", (e) => { e.preventDefault(); askDeleteCoin(sym); });
+          btn.addEventListener("click", () => {
+            if (longPressed) return;
+            state.currentSymbol = sym;
+            renderChartView();
+            showToast(`已切换 ${state.cgMode === "heatmap" ? "爆仓热力图" : state.cgMode === "overview" ? "币种全景" : "Legend K线"} → ${sym}`);
+          });
+          strip.appendChild(btn);
+        });
+
+        const addBtn = document.createElement("button");
+        addBtn.type = "button";
+        addBtn.className = "coin-chip";
+        addBtn.style.color = "#93c5fd";
+        addBtn.textContent = "+ 搜币";
+        addBtn.onclick = () => {
+          const add = "XRPUSDT";
+          if (!state.quickCoins.includes(add)) {
+            state.quickCoins.push(add);
+            state.prices[add] = { p: 1.425, c: 2.8, d: 3 };
+          }
+          state.currentSymbol = add;
+          renderChartView();
+          showToast("已添加并切换到 XRPUSDT");
+        };
+        strip.appendChild(addBtn);
+      }
+
+      function askDeleteCoin(sym) {
+        if (state.quickCoins.length <= 1) {
+          showToast("至少保留 1 个自选币种");
+          return;
+        }
+        state.pendingDeleteCoin = sym;
+        document.getElementById("deleteModalText").textContent = `确认从自选栏删除 ${sym}？（删除后会永久保存）`;
+        document.getElementById("deleteModal").classList.add("open");
+      }
+      document.getElementById("cancelDelBtn").onclick = () => document.getElementById("deleteModal").classList.remove("open");
+      document.getElementById("confirmDelBtn").onclick = () => {
+        const sym = state.pendingDeleteCoin;
+        state.quickCoins = state.quickCoins.filter((s) => s !== sym);
+        if (state.currentSymbol === sym) state.currentSymbol = state.quickCoins[0];
+        document.getElementById("deleteModal").classList.remove("open");
+        renderChartView();
+        showToast(`已删除 ${sym}`);
+      };
+
+      function renderChartView() {
+        const sym = state.currentSymbol;
+        const base = sym.replace("USDT", "");
+        const info = state.prices[sym] || { p: 10, c: 0, d: 2 };
+        const urls = {
+          tv: `legend.coinglass.com/zh?symbol=BINANCE:${sym}`,
+          heatmap: `coinglass.com/zh/pro/futures/LiquidationHeatMap?coin=${base}&symbol=Binance_${sym}`,
+          overview: `coinglass.com/zh/currencies/${base}`
+        };
+        document.getElementById("cgUrlText").textContent = urls[state.cgMode];
+        document.getElementById("heroPrice").textContent = fmt(sym, info.p);
+        document.getElementById("heroPrice").style.color = info.c >= 0 ? "#0ecb81" : "#f6465d";
+        document.getElementById("heroChg").textContent = `${info.c >= 0 ? "+" : ""}${info.c.toFixed(2)}%`;
+        document.getElementById("heroChg").style.color = info.c >= 0 ? "#0ecb81" : "#f6465d";
+
+        document.querySelectorAll(".cg-mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.cgMode));
+        document.getElementById("wvTitle").textContent =
+          state.cgMode === "heatmap"
+            ? `Binance ${sym} 清算热力图`
+            : state.cgMode === "overview"
+              ? `CoinGlass · ${base} 币种全景数据`
+              : `CoinGlass Legend · Binance ${sym}`;
+        renderCoinStrip();
+        drawWebViewCanvas();
+      }
+
+      function drawWebViewCanvas() {
+        const c = document.getElementById("chartCanvas");
+        const ctx = c.getContext("2d");
+        const W = c.width, H = c.height;
+        const sym = state.currentSymbol;
+        const p = state.prices[sym]?.p || 100;
+
+        ctx.fillStyle = "#090d14";
+        ctx.fillRect(0, 0, W, H);
+
+        if (state.cgMode === "heatmap") {
+          // Draw distinct CoinGlass liquidation heatmap keyed to the selected symbol!
+          const g1 = ctx.createLinearGradient(0, 90, 0, 140);
+          g1.addColorStop(0, "transparent"); g1.addColorStop(0.5, "rgba(250,204,21,0.55)"); g1.addColorStop(1, "transparent");
+          ctx.fillStyle = g1; ctx.fillRect(0, 90, W - 64, 50);
+
+          const g2 = ctx.createLinearGradient(0, 230, 0, 285);
+          g2.addColorStop(0, "transparent"); g2.addColorStop(0.5, "rgba(34,211,238,0.45)"); g2.addColorStop(1, "transparent");
+          ctx.fillStyle = g2; ctx.fillRect(0, 230, W - 64, 55);
+
+          ctx.fillStyle = "#fde047"; ctx.font = "bold 12px sans-serif";
+          ctx.fillText(`🔥 ${sym} 上方空单密集清算区 @ ${fmt(sym, p * 1.03)}`, 12, 118);
+          ctx.fillStyle = "#67e8f9";
+          ctx.fillText(`💧 ${sym} 下方多单密集清算区 @ ${fmt(sym, p * 0.96)}`, 12, 260);
+        }
+
+        // Price line & mock candles
+        let cur = p * 0.99;
+        for (let i = 0; i < 28; i++) {
+          const x = 14 + i * 10;
+          const h = 16 + ((i * 19 + sym.charCodeAt(0)) % 44);
+          const up = (i + sym.charCodeAt(0)) % 3 !== 0;
+          const y = 175 + Math.sin(i * 0.45 + sym.charCodeAt(0)) * 55;
+          ctx.fillStyle = up ? "#0ecb81" : "#f6465d";
+          ctx.fillRect(x, y - h / 2, 6, h);
+          cur = p;
+        }
+        ctx.setLineDash([3, 3]); ctx.strokeStyle = "#38bdf8";
+        ctx.beginPath(); ctx.moveTo(0, 180); ctx.lineTo(W - 60, 180); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#0284c7"; ctx.fillRect(W - 62, 170, 60, 20);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 10px monospace";
+        ctx.fillText(fmt(sym, cur), W - 58, 183);
+      }
+
+      /* ===== Tab 4: 老大 (真实 sanhe6.com 完整功能 + 手机适配预览) ===== */
+      function navigateSanhe(page, articleId = null) {
+        state.sanheHistory.push({ page: state.sanhePage, articleId: state.sanheArticleId });
+        state.sanhePage = page;
+        state.sanheArticleId = articleId;
+        state.sanheAiOpen = false;
+        renderSanhePage();
+      }
+
+      function renderSanhePage() {
+        const box = document.getElementById("sanheContent");
+        const toggleBtn = document.getElementById("sanheMobileToggle");
+        toggleBtn.textContent = state.sanheMobileAdapt ? "📱 适配:开" : "🖥️ PC原版";
+        toggleBtn.classList.toggle("active", state.sanheMobileAdapt);
+        box.classList.toggle("desktop-raw", !state.sanheMobileAdapt);
+
+        document.querySelectorAll(".sh-nav").forEach((b) => {
+          b.classList.toggle("active", !state.sanheArticleId && b.dataset.page === state.sanhePage);
+        });
+
+        const aiBoxHtml = state.sanheAiOpen
+          ? `<div class="box-card" style="border-color:#3b82f6;background:rgba(59,130,246,0.12);margin-bottom:10px">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+                <b style="color:#93c5fd">🤖 三和币研 AI（已防遮挡移至顶栏呼出）</b>
+                <button class="mini-btn" onclick="window.toggleSanheAi()">收起</button>
+              </div>
+              <div style="font-size:11.5px;color:#dbeafe;line-height:1.5">
+                ${state.sanheLoggedIn
+                  ? "已登录三和账号，可直接对话分析资金费率、持仓变化与追涨风险。"
+                  : "当前未登录：点击「去登录」完成一次登录后，Cookie 持久化免重复登录。"}
+              </div>
+              ${!state.sanheLoggedIn ? `<button class="btn-amber" style="margin-top:7px" onclick="window.goSanhe('login')">去登录 /login</button>` : ""}
+            </div>`
+          : "";
+
+        if (state.sanheArticleId !== null) {
+          const allPosts = [...SANHE_STRATEGY_POSTS, ...SANHE_TECH_POSTS];
+          const post = allPosts.find((p) => p.id === state.sanheArticleId);
+          document.getElementById("sanheUrlBar").textContent = `www.sanhe6.com/archives/${post.id}`;
+          const locked = post.gated && !state.sanheLoggedIn;
+          box.innerHTML = `${aiBoxHtml}
+            <div style="margin-bottom:9px">
+              <span class="mini-btn active">${post.cat}</span>
+              <h3 style="font-size:${state.sanheMobileAdapt ? "15.5px" : "11px"};margin-top:8px;line-height:1.45">${post.title}</h3>
+              <div style="font-size:11px;color:#8a9bb5;margin-top:4px">${post.meta}</div>
+            </div>
+            ${locked
+              ? `<div class="box-card" style="text-align:center;padding:22px 14px;border-color:rgba(240,185,11,0.5)">
+                  <div style="font-size:13px;font-weight:700;color:#f0b90b">🔒 当前文章内容已隐藏，登录后可见</div>
+                  <div style="font-size:11px;color:#94a3b8;margin:6px 0 12px">在 App 内登录一次 sanhe6.com 后，Cookie 自动持久化保存</div>
+                  <button class="btn-amber" onclick="window.goSanhe('login')">立即去登录解锁</button>
+                </div>`
+              : `<div class="box-card" style="font-size:${state.sanheMobileAdapt ? "13px" : "9.5px"};line-height:1.75;color:#dbeafe;white-space:pre-line">${post.body}</div>`}
+          `;
+          return;
+        }
+
+        if (state.sanhePage === "login") {
+          document.getElementById("sanheUrlBar").textContent = "www.sanhe6.com/login";
+          box.innerHTML = `${aiBoxHtml}
+            <div class="box-card">
+              <div style="font-size:15px;font-weight:700;margin-bottom:4px">登录神之三和（真实 /login 页）</div>
+              <div style="font-size:11px;color:#8a9bb5;margin-bottom:10px">支持账号密码 + 保持登录会话 + ALTCHA 人机校验，登录一次 App 永久记住 Cookie</div>
+              <div style="margin-bottom:8px;font-size:12px;color:${state.sanheLoggedIn ? "#0ecb81" : "#f0b90b"}">
+                当前状态：<b>${state.sanheLoggedIn ? "✅ 已登录（可看全部隐藏策略 + 三和币研 AI）" : "未登录（游客态）"}</b>
+              </div>
+              <button class="btn-amber" style="width:100%;padding:9px" onclick="window.toggleSanheLogin()">
+                ${state.sanheLoggedIn ? "退出登录演示" : "模拟登录成功（解锁隐藏策略与 AI）"}
+              </button>
+            </div>`;
+          return;
+        }
+
+        if (state.sanhePage === "moments") {
+          document.getElementById("sanheUrlBar").textContent = "www.sanhe6.com/moments";
+          box.innerHTML = `${aiBoxHtml}
+            <div class="box-card">
+              <div style="font-size:12px;color:#f0b90b;font-weight:700">💬 神之三和 · 瞬间动态 (/moments)</div>
+              <div style="font-size:12.5px;color:#e2e8f0;margin-top:6px;line-height:1.6">用心做交易！耐心等关键位置，不追涨杀跌。</div>
+              <div style="font-size:10.5px;color:#64748b;margin-top:5px">2026-04-29 · 置顶动态</div>
+            </div>
+            <div class="box-card">
+              <div style="font-size:12px;color:#60a5fa;font-weight:700">走心评论 & 留言板 (/liu-yan-ban)</div>
+              <div style="font-size:11.5px;color:#cbd5e1;margin-top:5px;line-height:1.5">真实 WebView 完整保留全站评论、点赞与留言互动，手机适配已放大字号方便点按。</div>
+            </div>`;
+          return;
+        }
+
+        if (state.sanhePage === "panel") {
+          document.getElementById("sanheUrlBar").textContent = "www.sanhe6.com (#global-panel)";
+          box.innerHTML = `${aiBoxHtml}
+            <div class="box-card" style="background:#111827;border-color:#3b82f6">
+              <div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:6px">🔍 全站搜索与动态面板（已修手机实底防透字）</div>
+              <input class="f-input" style="margin-bottom:8px;padding:7px 9px;font-size:12px" placeholder="输入关键字搜索全站 503 篇文章..." />
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center;font-size:11px;margin-bottom:8px">
+                <div style="background:#0b1019;padding:6px;border-radius:8px"><b style="color:#f0b90b">~68.7万</b><div style="color:#8a9bb5;font-size:10px">访问</div></div>
+                <div style="background:#0b1019;padding:6px;border-radius:8px"><b style="color:#0ecb81">503</b><div style="color:#8a9bb5;font-size:10px">文章</div></div>
+                <div style="background:#0b1019;padding:6px;border-radius:8px"><b style="color:#60a5fa">9,782</b><div style="color:#8a9bb5;font-size:10px">评论</div></div>
+              </div>
+              <div style="font-size:11px;color:#94a3b8">注：原站手机端会隐藏顶部搜索按钮，App 顶栏已补充直达入口，且注入实底深色 CSS 修复了原面板半透明透底问题。</div>
+            </div>`;
+          return;
+        }
+
+        if (state.sanhePage === "strategy" || state.sanhePage === "tech") {
+          const isStr = state.sanhePage === "strategy";
+          const list = isStr ? SANHE_STRATEGY_POSTS : SANHE_TECH_POSTS;
+          document.getElementById("sanheUrlBar").textContent = isStr ? "www.sanhe6.com/categories/jiao-yi-xun-xi" : "www.sanhe6.com/categories/jiao-yi-xin-de";
+          box.innerHTML = `${aiBoxHtml}
+            <div style="font-size:12px;color:#f0b90b;font-weight:700;margin-bottom:8px">${isStr ? "📈 1 · 交易策略 (/categories/jiao-yi-xun-xi)" : "📚 2 · 交易技术 (/categories/jiao-yi-xin-de)"}</div>
+            ${list.map((p) => `
+              <div class="sanhe-post" onclick="window.openSanhePost(${p.id})">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                  <span style="font-size:10px;color:${p.gated && !state.sanheLoggedIn ? "#f0b90b" : "#0ecb81"}">${p.gated && !state.sanheLoggedIn ? "🔒 登录后可见" : "✅ 已解锁"}</span>
+                  <span style="font-size:10px;color:#64748b">阅读 ›</span>
+                </div>
+                <div style="font-size:${state.sanheMobileAdapt ? "13.5px" : "9.5px"};font-weight:700;line-height:1.45">${p.title}</div>
+                <div style="font-size:10.5px;color:#8a9bb5;margin-top:4px">${p.meta}</div>
+              </div>`).join("")}`;
+          return;
+        }
+
+        // Default: Homepage mirroring real sanhe6.com sections
+        document.getElementById("sanheUrlBar").textContent = "www.sanhe6.com";
+        box.innerHTML = `${aiBoxHtml}
+          <div class="sanhe-banner" style="background:linear-gradient(135deg,#2a1622,#131b2c);border-color:rgba(240,185,11,0.4)">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-size:11px;color:#f0b90b;font-weight:700">神之三和 · 天和 地和 人和</span>
+              <span style="font-size:10px;color:${state.sanheLoggedIn ? "#0ecb81" : "#94a3b8"}">${state.sanheLoggedIn ? "● 已登录" : "游客态"}</span>
+            </div>
+            <div style="font-size:${state.sanheMobileAdapt ? "15px" : "10px"};font-weight:800;margin-top:6px;color:#fff">三和 改变你人生命运！</div>
+            <div style="font-size:11px;color:#cbd5e1;margin-top:4px">真实 App 直接内嵌 <b>https://www.sanhe6.com/</b> 原站全部功能，不是静态假页面；此处展示手机适配后的重点优化：</div>
+            <div style="font-size:10.5px;color:#93c5fd;margin-top:5px;line-height:1.5">
+              ✓ 补回手机端被隐藏的「搜索/策略/技术/瞬间/AI」直达栏<br/>
+              ✓ 修复右下角机器人遮挡文章 & 全站面板半透明透字<br/>
+              ✓ 登录态 Cookie 永久持久化（解锁隐藏策略与三和币研 AI）
+            </div>
+          </div>
+
+          <div style="font-size:11.5px;color:#f0b90b;font-weight:700;margin-bottom:6px;display:flex;justify-content:space-between">
+            <span>1 · 交易策略</span>
+            <span style="color:#93c5fd;cursor:pointer" onclick="window.goSanhe('strategy')">全部 ›</span>
+          </div>
+          ${SANHE_STRATEGY_POSTS.map((p) => `
+            <div class="sanhe-post" onclick="window.openSanhePost(${p.id})">
+              <div style="font-size:${state.sanheMobileAdapt ? "13px" : "9.5px"};font-weight:700;line-height:1.4">${p.title}</div>
+              <div style="font-size:10.5px;color:${p.gated && !state.sanheLoggedIn ? "#f0b90b" : "#0ecb81"};margin-top:4px">${p.gated && !state.sanheLoggedIn ? "🔒 当前文章已隐藏，登录后可见" : "✅ 已登录解锁"} · 点击查看 ›</div>
+            </div>`).join("")}
+
+          <div style="font-size:11.5px;color:#60a5fa;font-weight:700;margin:8px 0 6px;display:flex;justify-content:space-between">
+            <span>2 · 交易技术 & 公告</span>
+            <span style="color:#93c5fd;cursor:pointer" onclick="window.goSanhe('tech')">全部 ›</span>
+          </div>
+          ${SANHE_TECH_POSTS.map((p) => `
+            <div class="sanhe-post" onclick="window.openSanhePost(${p.id})">
+              <div style="font-size:${state.sanheMobileAdapt ? "13px" : "9.5px"};font-weight:700;line-height:1.4">${p.title}</div>
+              <div style="font-size:10.5px;color:#8a9bb5;margin-top:4px">${p.meta}</div>
+            </div>`).join("")}
+
+          <div class="box-card" style="text-align:center;font-size:11px;color:#94a3b8">
+            共赴十年之约 (2023-2033 · 进度 30%) · 第1108天星辰
+          </div>
+        `;
+      }
+      window.openSanhePost = (id) => navigateSanhe(state.sanhePage, id);
+      window.goSanhe = (page) => navigateSanhe(page, null);
+      window.toggleSanheAi = () => { state.sanheAiOpen = !state.sanheAiOpen; renderSanhePage(); };
+      window.toggleSanheLogin = () => {
+        state.sanheLoggedIn = !state.sanheLoggedIn;
+        showToast(state.sanheLoggedIn ? "已登录三和账号，策略文章与 AI 已解锁" : "已退出登录态");
+        renderSanhePage();
+      };
+      document.getElementById("sanheBackBtn").onclick = () => {
+        const prev = state.sanheHistory.pop();
+        if (prev) { state.sanhePage = prev.page; state.sanheArticleId = prev.articleId; }
+        else { state.sanhePage = "home"; state.sanheArticleId = null; }
+        renderSanhePage();
+      };
+      document.getElementById("sanheAiBtn").onclick = () => window.toggleSanheAi();
+      document.getElementById("sanheMobileToggle").onclick = () => { state.sanheMobileAdapt = !state.sanheMobileAdapt; renderSanhePage(); };
+      document.querySelectorAll(".sh-nav").forEach((b) => (b.onclick = () => navigateSanhe(b.dataset.page, null)));
+
+      /* ===== 3 Independent Notification Mode Controls ===== */
+      function renderModeSelectors() {
+        const makeRow = (elId, list, current, onPick) => {
+          const el = document.getElementById(elId);
+          el.innerHTML = "";
+          list.forEach((m) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `mini-btn ${current === m.k ? "active" : ""}`;
+            b.textContent = m.l;
+            b.onclick = () => { onPick(m.k); renderModeSelectors(); };
+            el.appendChild(b);
+          });
+        };
+        makeRow("coinModeRowAlerts", COIN_MODES, state.coinMode, (k) => { state.coinMode = k; showToast(`币子盯盘：${COIN_MODES.find(x => x.k === k).l}`); });
+        makeRow("coinModeRowMsg", COIN_MODES, state.coinMode, (k) => { state.coinMode = k; showToast(`币子盯盘：${COIN_MODES.find(x => x.k === k).l}`); });
+        makeRow("traderModeRowTraders", TRADER_MODES, state.traderMode, (k) => { state.traderMode = k; showToast(`博主开单：${TRADER_MODES.find(x => x.k === k).l}`); });
+        makeRow("traderModeRowMsg", TRADER_MODES, state.traderMode, (k) => { state.traderMode = k; showToast(`博主开单：${TRADER_MODES.find(x => x.k === k).l}`); });
+        makeRow("errorModeRowTraders", ERROR_MODES, state.errorMode, (k) => { state.errorMode = k; showToast(`跟单报错：${ERROR_MODES.find(x => x.k === k).l}`); });
+        makeRow("errorModeRowMsg", ERROR_MODES, state.errorMode, (k) => { state.errorMode = k; showToast(`跟单报错：${ERROR_MODES.find(x => x.k === k).l}`); });
+      }
+
+      function renderAlertsList() {
+        document.getElementById("alertsList").innerHTML = `
+          <div class="box-card">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <b>BTCUSDT <span style="color:#0ecb81;font-size:11px">突破 ≥ 54,700.0</span></b>
+              <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+            </div>
+            <div style="font-size:11.5px;color:#0ecb81;margin-top:6px">当前现价：${fmt("BTCUSDT", state.prices.BTCUSDT.p)} USDT</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:7px;font-size:10.5px;color:#8a9bb5">
+              <span>${COIN_MODES.find(x => x.k === state.coinMode).l} · 单次触发</span>
+              <div style="display:flex;gap:5px">
+                <button class="mini-btn" onclick="window.goChart('BTCUSDT')">看盘↗</button>
+                <button class="mini-btn active">编辑</button>
+                <button class="mini-btn danger">删除</button>
+              </div>
+            </div>
+          </div>`;
+      }
+      window.goChart = (sym) => { state.currentSymbol = sym; switchTab("chart"); renderChartView(); };
+
+      function renderMessages() {
+        const b = document.getElementById("msgBadge");
+        b.textContent = String(state.unread);
+        b.classList.toggle("show", state.unread > 0);
+        document.getElementById("messagesList").innerHTML = state.messages.map((m) => `
+          <div class="box-card" style="border-left:3px solid ${m.type === "error" ? "#f6465d" : m.type === "trader" ? "#0ecb81" : "#f0b90b"};opacity:${m.unread ? 1 : 0.72}">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700">
+              <span>${m.unread ? '<span style="color:#f6465d">● </span>' : ""}${m.title}</span>
+              <span style="font-size:10px;color:#64748b">${m.time}</span>
+            </div>
+            <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px">${m.body}</div>
+            <div style="font-size:10.5px;color:#8a9bb5;margin-top:5px">${m.label}</div>
+          </div>`).join("");
+      }
+
+      /* ===== Vibration Engine + Volume Key Stop ===== */
+      function startVibration({ seconds, rhythmLabel, isError = false }) {
+        stopVibration(false);
+        state.vibrating = true;
+        state.vibRemainSec = seconds;
+        const phone = document.getElementById("phone");
+        phone.classList.add(isError ? "vibrating-err" : "vibrating");
+        const bar = document.getElementById("vibStopBar");
+        bar.classList.add("show");
+        const updateBar = () => {
+          document.getElementById("vibStopText").textContent =
+            `📳 ${rhythmLabel}（剩余 ${state.vibRemainSec}s）· 点此或按音量键停震`;
+        };
+        updateBar();
+        state.vibInterval = setInterval(() => {
+          state.vibRemainSec -= 1;
+          if (state.vibRemainSec <= 0) {
+            stopVibration(false);
+          } else {
+            updateBar();
+          }
+        }, 1000);
+      }
+
+      function stopVibration(notifyToast = true) {
+        if (!state.vibrating) return;
+        state.vibrating = false;
+        clearInterval(state.vibInterval);
+        document.getElementById("phone").classList.remove("vibrating", "vibrating-err");
+        document.getElementById("vibStopBar").classList.remove("show");
+        document.getElementById("headsUp").classList.remove("show");
+        if (notifyToast) showToast("🔇 已立即停止震动");
+      }
+
+      function handleVolumeKey(which) {
+        if (state.vibrating && state.volKeyStop) {
+          stopVibration(false);
+          showToast(`🔊 已通过手机【${which}】立即停止震动！`);
+        } else if (state.vibrating && !state.volKeyStop) {
+          showToast("「按任意音量键停震」开关当前已关闭");
+        } else {
+          showToast(`模拟按下手机【${which}】`);
+        }
+      }
+
+      document.getElementById("volUpBtn").onclick = () => handleVolumeKey("音量+");
+      document.getElementById("volDownBtn").onclick = () => handleVolumeKey("音量-");
+      document.getElementById("vibStopBar").onclick = () => stopVibration(true);
+      document.getElementById("huStopBtn").onclick = () => stopVibration(true);
+      document.getElementById("volKeyStopSw").onchange = (e) => { state.volKeyStop = e.target.checked; };
+
+      function fireHeadsUp({ chan, title, body, isError = false, msgType, label }) {
         const hu = document.getElementById("headsUp");
         hu.classList.toggle("error-style", isError);
-        document.getElementById("huChannel").textContent = channel;
+        document.getElementById("huChan").textContent = chan;
         document.getElementById("huTitle").textContent = title;
         document.getElementById("huBody").textContent = body;
-        document.getElementById("huPrimaryBtn").textContent = primaryText;
-        state.huAction = action;
-        state.lastHuSymbol = symbol || "BTCUSDT";
         hu.classList.add("show");
         clearTimeout(state.huTimer);
         state.huTimer = setTimeout(() => hu.classList.remove("show"), 6500);
 
-        if (msgType) {
-          state.messages.unshift({ id: Date.now(), type: msgType, symbol: state.lastHuSymbol, title, body, time: nowHMS(), unread: true });
-          state.unreadCount += 1;
-          updateBadge();
-          renderMessages();
-        }
+        state.messages.unshift({ id: Date.now(), type: msgType, title, body, label, time: new Date().toTimeString().slice(0, 8), unread: true });
+        state.unread += 1;
+        renderMessages();
       }
 
-      function updateBadge() {
-        const b = document.getElementById("msgBadge");
-        b.textContent = String(state.unreadCount);
-        b.classList.toggle("show", state.unreadCount > 0);
-      }
-
-      function switchTab(tab) {
-        state.activeTab = tab;
-        document.querySelectorAll(".tab-pane").forEach((el) => el.classList.remove("active"));
-        document.getElementById(`tab-${tab}`).classList.add("active");
-        document.querySelectorAll(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.tab === tab));
-        if (tab === "chart") renderChart();
-      }
-
-      function setPollInterval(sec) {
-        state.pollIntervalSec = Math.max(5, Math.min(300, Number(sec) || 15));
-        document.getElementById("customPollSec").value = String(state.pollIntervalSec);
-        document.getElementById("pollCycleBadge").textContent = `当前 ${state.pollIntervalSec}s / 次`;
-        document.getElementById("traderPollTitle").textContent = `错峰轮询 #26 · 每 ${state.pollIntervalSec} 秒查 1 位`;
-        document.querySelectorAll(".poll-preset-btn").forEach((b) => {
-          b.classList.toggle("active", Number(b.dataset.sec) === state.pollIntervalSec);
+      /* ===== Simulation Triggers ===== */
+      document.getElementById("simCoin2m").onclick = () => {
+        const mode = state.coinMode;
+        const label = COIN_MODES.find((x) => x.k === mode).l;
+        fireHeadsUp({
+          chan: "🎯 币子盯盘触发",
+          title: `BTCUSDT 已突破 54,700.0`,
+          body: `模式：${label}（均匀震动 3 次节奏）`,
+          msgType: "price",
+          label: `币子 · ${label}`
         });
-      }
+        if (mode === "LOOP_2M") startVibration({ seconds: 120, rhythmLabel: "币子均匀3震·连续2分钟" });
+        else if (mode === "ONCE") startVibration({ seconds: 3, rhythmLabel: "币子均匀震动3次" });
+        else showToast("当前币子模式为「仅通知」，未触发震动");
+      };
 
-      function renderTradersTab() {
-        const errBox = document.getElementById("traderErrBox");
-        if (state.traderErrorMsg) {
-          errBox.style.display = "block";
-          errBox.innerHTML = `${state.traderErrorMsg}<br/><span style="color:#f0b90b">⚡ 已连续失败 ${state.consecutiveTraderErrs} 次 · 已发送本地报错提醒</span>`;
-        } else {
-          errBox.style.display = "none";
-        }
-        document.getElementById("traderCookieSub").textContent = state.hasCookie
-          ? "已同步币安登录态 Cookie · 稳定监听中"
-          : "公开免登模式 · 建议调大轮询间隔或同步币安 Cookie";
-
-        document.getElementById("tradersList").innerHTML = `
-          <div class="box-card" style="display:flex;justify-content:space-between;align-items:center">
-            <div>
-              <div style="font-size:13.5px;font-weight:700">熬鹰资本 <span style="font-size:11px;color:#8a9bb5">#7856</span></div>
-              <div style="font-size:11px;color:#8a9bb5;margin-top:2px">ID: 5075281354358777856 · 每 ${state.pollIntervalSec}s 查一次</div>
-            </div>
-            <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
-          </div>`;
-
-        document.getElementById("ordersList").innerHTML = state.orders.map((o) => `
-          <div class="box-card">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <div>
-                <span class="pill pill-amber">${o.badge}</span>
-                <b style="margin-left:5px;font-size:13.5px">${o.symbol}</b>
-                <span style="margin-left:5px;font-size:11.5px;color:#8a9bb5">${o.trader}</span>
-              </div>
-              <button class="mini-btn" onclick="window.openCoin('${o.symbol}')">CoinGlass↗</button>
-            </div>
-            <div style="font-size:11.5px;color:#cbd5e1;margin-top:6px">${o.detail}</div>
-            <div style="font-size:10.5px;color:#64748b;margin-top:4px">${o.time}</div>
-          </div>`).join("");
-      }
-
-      function renderAlerts() {
-        document.getElementById("serviceSub").textContent = `币安 WS 实时 · 最近更新 ${nowHMS()}`;
-        document.getElementById("alertsContainer").innerHTML = state.alerts.map((a) => {
-          const cur = (state.prices[a.symbol] || { price: 100 }).price;
-          const isSp = a.cond === "SPIKE";
-          const pct = isSp ? 0 : ((a.target - cur) / cur) * 100;
-          const prog = isSp ? 35 : Math.max(8, Math.min(100, 100 - Math.abs(pct) * 25));
-          const cls = a.cond === "GTE" ? "pill-green" : a.cond === "LTE" ? "pill-red" : "pill-amber";
-          const condTxt = a.cond === "GTE" ? `突破 ≥ ${fmtPrice(a.symbol, a.target)}` : a.cond === "LTE" ? `跌破 ≤ ${fmtPrice(a.symbol, a.target)}` : `1m插针 ≥ ${a.target}%`;
-          return `<div class="alert-card ${a.triggered ? "triggered" : ""} ${a.enabled ? "" : "off"}">
-            <div class="ac-top">
-              <div class="ac-sym">${a.symbol} <span class="pill ${cls}">${condTxt}</span></div>
-              <label class="switch"><input type="checkbox" ${a.enabled ? "checked" : ""} onchange="window.toggleAlert(${a.id})" /><span class="slider"></span></label>
-            </div>
-            <div class="ac-prices">
-              <span>当前现价：<b style="color:#0ecb81">${fmtPrice(a.symbol, cur)} USDT</b></span>
-              <span>${isSp ? "波动雷达" : `距目标 ${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`}</span>
-            </div>
-            <div class="ac-bar"><i style="width:${prog}%"></i></div>
-            ${a.note ? `<div style="font-size:11px;color:#cbd5e1;margin-bottom:4px">📝 ${a.note}</div>` : ""}
-            <div class="ac-foot">
-              <span>强震动 · ${a.repeat === "COOLDOWN_5M" ? "冷却5分" : "单次"}</span>
-              <div class="ac-ops">
-                <button class="mini-btn" onclick="window.openCoin('${a.symbol}')">看盘↗</button>
-                <button class="mini-btn edit" onclick="window.editAlert(${a.id})">编辑</button>
-                <button class="mini-btn danger" onclick="window.delAlert(${a.id})">删除</button>
-              </div>
-            </div>
-          </div>`;
-        }).join("");
-      }
-
-      function renderMessages() {
-        const list = state.messages.filter((m) => state.msgFilter === "all" || m.type === state.msgFilter);
-        document.getElementById("messagesContainer").innerHTML = list.map((m) => {
-          const isErr = m.type === "error";
-          return `<div class="msg-card type-${m.type}">
-            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:4px">
-              <span>${m.unread ? '<span style="color:#f6465d">● </span>' : ""}${m.title}</span>
-              <span style="font-size:10px;color:#64748b">${m.time}</span>
-            </div>
-            <div style="font-size:11.5px;color:#cbd5e1;line-height:1.5">${m.body.replace(/\n/g, "<br/>")}</div>
-            <div style="margin-top:7px;display:flex;justify-content:space-between;align-items:center;font-size:10.5px;color:#8a9bb5">
-              <span>${isErr ? "异常报错 · 已触发震动提醒" : "本地通知 · 震动已触达"}</span>
-              <button class="mini-btn" onclick="${isErr ? "window.goTraders()" : `window.openCoin('${m.symbol}')`}">${isErr ? "去熬鹰页排查↗" : "去 CoinGlass↗"}</button>
-            </div>
-          </div>`;
-        }).join("");
-      }
-
-      function renderChart() {
-        const sym = state.currentSymbol;
-        const info = state.prices[sym] || { price: 100, chg: 0, dec: 2 };
-        document.getElementById("cgUrlText").textContent = `coinglass.com/zh/tv/Binance_${sym}`;
-        document.getElementById("heroSymbol").textContent = `BINANCE: ${sym} 永续`;
-        document.getElementById("heroPrice").textContent = fmtPrice(sym, info.price);
-        const strip = document.getElementById("coinStrip");
-        strip.innerHTML = "";
-        Object.keys(state.prices).forEach((s) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = `coin-chip ${s === sym ? "active" : ""}`;
-          b.textContent = `${s.replace("USDT", "")} ${fmtPrice(s, state.prices[s].price)}`;
-          b.onclick = () => { state.currentSymbol = s; renderChart(); };
-          strip.appendChild(b);
+      document.getElementById("simTrader2m").onclick = () => {
+        const mode = state.traderMode;
+        const label = TRADER_MODES.find((x) => x.k === mode).l;
+        fireHeadsUp({
+          chan: "🦅 博主开单跟单",
+          title: "熬鹰资本 【开多】BTCUSDT",
+          body: `模式：${label}（连震2次×3组节奏）`,
+          msgType: "trader",
+          label: `博主 · ${label}`
         });
-        const c = document.getElementById("klineCanvas");
-        const ctx = c.getContext("2d");
-        ctx.fillStyle = "#0a0e16"; ctx.fillRect(0, 0, c.width, c.height);
-        ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.font = "12px sans-serif";
-        ctx.fillText(`CoinGlass SuperChart (${sym})`, 14, 28);
-      }
+        if (mode === "LOOP_2M") startVibration({ seconds: 120, rhythmLabel: "博主连2×3·连续2分钟" });
+        else if (mode === "ONCE") startVibration({ seconds: 3, rhythmLabel: "博主连震2次×3组" });
+        else if (mode === "REPEAT_5M") startVibration({ seconds: 4, rhythmLabel: "博主未读每5分复提醒(第1轮)" });
+        else showToast("当前博主模式为「仅通知」，未触发震动");
+      };
 
-      function updateModalLivePrice() {
-        if (!document.getElementById("alertModal").classList.contains("open")) return;
-        const sym = normSym(document.getElementById("mSymbol").value);
-        if (!state.prices[sym]) state.prices[sym] = { price: Number((1 + Math.random() * 20).toFixed(3)), chg: 1.2, dec: 3 };
-        const info = state.prices[sym];
-        document.getElementById("modalLivePrice").textContent = `${fmtPrice(sym, info.price)} USDT`;
-        document.getElementById("modalLiveChg").textContent = `${info.chg >= 0 ? "+" : ""}${info.chg.toFixed(2)}%`;
-      }
+      document.getElementById("simTraderErr").onclick = () => {
+        const mode = state.errorMode;
+        const label = ERROR_MODES.find((x) => x.k === mode).l;
+        fireHeadsUp({
+          chan: "⚠️ 无法监视博主跟单报错（独立模式）",
+          title: "无法监视 熬鹰资本 跟单（连续失败）",
+          body: `报错独立模式：${label}（完全不受博主2分钟连震影响）`,
+          isError: true,
+          msgType: "error",
+          label: `报错 · ${label}`
+        });
+        if (mode === "VIB") startVibration({ seconds: 2, rhythmLabel: "跟单报错单次提醒震动", isError: true });
+        else showToast("报错模式为「仅通知」，只发消息不震动！");
+      };
 
-      function openAlertModal({ editId = null } = {}) {
-        state.editingAlertId = editId;
-        if (editId !== null) {
-          const a = state.alerts.find((x) => x.id === editId);
-          document.getElementById("modalTitle").textContent = "编辑价格点位预警";
-          document.getElementById("saveAlertBtn").textContent = "保存修改并继续监听";
-          document.getElementById("mSymbol").value = a.symbol;
-          document.getElementById("mCond").value = a.cond;
-          document.getElementById("mTarget").value = String(a.target);
-          document.getElementById("mRepeat").value = a.repeat;
-          document.getElementById("mNote").value = a.note;
-        } else {
-          document.getElementById("modalTitle").textContent = "新建价格点位预警";
-          document.getElementById("saveAlertBtn").textContent = "保存并立即启动监听";
-          document.getElementById("mSymbol").value = state.currentSymbol;
-          document.getElementById("mCond").value = "GTE";
-          document.getElementById("mTarget").value = ((state.prices[state.currentSymbol]?.price || 100) * 1.005).toFixed(1);
-          document.getElementById("mRepeat").value = "ONCE";
-          document.getElementById("mNote").value = "";
-        }
-        document.getElementById("alertModal").classList.add("open");
-        updateModalLivePrice();
-      }
-
-      window.openCoin = (s) => { state.currentSymbol = s; switchTab("chart"); };
-      window.goTraders = () => switchTab("traders");
-      window.toggleAlert = (id) => { const a = state.alerts.find((x) => x.id === id); if (a) { a.enabled = !a.enabled; if (a.enabled) a.triggered = false; renderAlerts(); } };
-      window.editAlert = (id) => openAlertModal({ editId: id });
-      window.delAlert = (id) => { state.alerts = state.alerts.filter((x) => x.id !== id); renderAlerts(); };
+      document.getElementById("simOpenLaoda").onclick = () => switchTab("laoda");
 
       document.querySelectorAll(".nav-item").forEach((b) => (b.onclick = () => switchTab(b.dataset.tab)));
-      document.querySelectorAll(".poll-preset-btn").forEach((b) => (b.onclick = () => { setPollInterval(b.dataset.sec); renderTradersTab(); }));
-      document.getElementById("customPollSec").onchange = (e) => { setPollInterval(e.target.value); renderTradersTab(); };
-      document.getElementById("mockSyncCookieBtn").onclick = () => {
-        state.hasCookie = true;
-        state.traderErrorMsg = "";
-        state.consecutiveTraderErrs = 0;
-        renderTradersTab();
+      document.querySelectorAll(".cg-mode").forEach((b) => (b.onclick = () => { state.cgMode = b.dataset.mode; renderChartView(); }));
+      document.getElementById("btnMarkAllRead").onclick = () => {
+        state.messages.forEach((m) => (m.unread = false));
+        state.unread = 0;
+        stopVibration(false);
+        renderMessages();
+        showToast("已一键全部已读并停止震动");
       };
-      document.getElementById("openAlertModalBtn").onclick = () => openAlertModal({});
-      document.getElementById("quickAddFromChart").onclick = () => openAlertModal({});
-      document.getElementById("closeAlertModal").onclick = () => document.getElementById("alertModal").classList.remove("open");
-      document.getElementById("mSymbol").oninput = updateModalLivePrice;
-      document.querySelectorAll(".pct-btn").forEach((b) => {
-        b.onclick = () => {
-          const sym = normSym(document.getElementById("mSymbol").value);
-          const cur = state.prices[sym]?.price || 100;
-          const pct = Number(b.dataset.pct);
-          document.getElementById("mCond").value = pct >= 0 ? "GTE" : "LTE";
-          document.getElementById("mTarget").value = (cur * (1 + pct / 100)).toFixed(state.prices[sym]?.dec ?? 2);
-        };
-      });
-      document.getElementById("saveAlertBtn").onclick = () => {
-        const sym = normSym(document.getElementById("mSymbol").value);
-        const cond = document.getElementById("mCond").value;
-        const target = Number(document.getElementById("mTarget").value);
-        const repeat = document.getElementById("mRepeat").value;
-        const note = document.getElementById("mNote").value.trim();
-        if (!target) return;
-        if (state.editingAlertId !== null) {
-          const a = state.alerts.find((x) => x.id === state.editingAlertId);
-          Object.assign(a, { symbol: sym, cond, target, repeat, note, enabled: true, triggered: false });
-        } else {
-          state.alerts.unshift({ id: Date.now(), symbol: sym, cond, target, repeat, note, enabled: true, triggered: false });
-        }
-        document.getElementById("alertModal").classList.remove("open");
-        renderAlerts();
-      };
+      document.getElementById("btnClearMsgs").onclick = () => { state.messages = []; state.unread = 0; renderMessages(); };
+      document.getElementById("huPrimaryBtn").onclick = () => { document.getElementById("headsUp").classList.remove("show"); };
 
-      document.querySelectorAll("[data-filter]").forEach((b) => {
-        b.onclick = () => {
-          state.msgFilter = b.dataset.filter;
-          document.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("active", x === b));
-          renderMessages();
-        };
-      });
-      document.getElementById("clearUnreadBtn").onclick = () => { state.messages.forEach((m) => (m.unread = false)); state.unreadCount = 0; updateBadge(); renderMessages(); };
-      document.getElementById("huStopBtn").onclick = () => { document.getElementById("phone").classList.remove("vibrating"); document.getElementById("headsUp").classList.remove("show"); };
-      document.getElementById("huPrimaryBtn").onclick = () => {
-        document.getElementById("phone").classList.remove("vibrating");
-        document.getElementById("headsUp").classList.remove("show");
-        if (state.huAction === "traders") switchTab("traders");
-        else { state.currentSymbol = state.lastHuSymbol; switchTab("chart"); }
-      };
-
-      // Demo simulation buttons
-      document.getElementById("btnSimTraderError").onclick = () => {
-        switchTab("traders");
-        state.consecutiveTraderErrs = 3;
-        state.traderErrorMsg = "[熬鹰资本] 币安业务返回：当前系统正忙。请稍后重试。";
-        renderTradersTab();
-        if (document.getElementById("traderErrAlertSwitch").checked) {
-          triggerHeadsUp({
-            isError: true,
-            channel: "⚠️ 熬鹰盯盘 · 跟单监测异常报错",
-            title: "无法监视 熬鹰资本 跟单（连续失败 3 次）",
-            body: "原因：当前系统正忙。请增大轮询间隔（建议 15~30s）或点击同步币安 Cookie",
-            primaryText: "去熬鹰页排查",
-            action: "traders",
-            symbol: "BTCUSDT",
-            msgType: "error"
-          });
-        }
-      };
-      document.getElementById("btnSimTraderRecover").onclick = () => {
-        state.consecutiveTraderErrs = 0;
-        state.traderErrorMsg = "";
-        renderTradersTab();
-      };
-      document.getElementById("btnSimEditAlert").onclick = () => {
-        switchTab("alerts");
-        if (state.alerts[0]) openAlertModal({ editId: state.alerts[0].id });
-      };
-      document.getElementById("btnSimPriceHit").onclick = () => {
-        switchTab("alerts");
-        const a = state.alerts[0]; if (!a) return;
-        state.prices[a.symbol].price = a.target * 1.0005; a.triggered = true;
-        renderAlerts();
-        triggerHeadsUp({
-          isError: false,
-          channel: "🎯 熬鹰盯盘 · 点位触发（强震动）",
-          title: `${a.symbol} 已突破 ${fmtPrice(a.symbol, a.target)}`,
-          body: `实时现价 ${fmtPrice(a.symbol, state.prices[a.symbol].price)} USDT · ${a.note}`,
-          primaryText: "直达 CoinGlass 看盘",
-          action: "chart",
-          symbol: a.symbol,
-          msgType: "price"
-        });
-      };
-
-      setInterval(() => {
-        document.getElementById("clockText").textContent = new Date().toTimeString().slice(0, 5);
-        Object.values(state.prices).forEach((p) => { p.price = Math.max(0.0001, p.price + (Math.random() - 0.5) * p.price * 0.0008); });
-        if (state.activeTab === "alerts") renderAlerts();
-        if (state.activeTab === "chart") renderChart();
-        updateModalLivePrice();
-      }, 1000);
-
-      setPollInterval(15);
-      renderTradersTab();
-      renderAlerts();
+      // Init
+      renderModeSelectors();
+      renderChartView();
+      renderAlertsList();
       renderMessages();
-      updateBadge();
+      renderSanhePage();
+      syncFloatAndNavVisibility();
     </script>
   </body>
 </html>

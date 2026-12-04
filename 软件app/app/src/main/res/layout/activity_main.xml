@@ -6,8 +6,43 @@
     android:background="@color/bg_root"
     android:orientation="vertical">
 
-    <!-- Main 4-Tab Content Area -->
+    <!-- Emergency Stop Vibration Banner (visible only while vibrating) -->
+    <LinearLayout
+        android:id="@+id/vibStopBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#DC2626"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvVibStopBanner"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="📳 正在震动 · 点此或按任意音量键立即停止"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="#40000000"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="停止"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Main 5-Tab Content Area + Floating Ball Overlay -->
     <FrameLayout
+        android:id="@+id/contentFrame"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
@@ -20,7 +55,7 @@
             android:orientation="vertical"
             android:visibility="visible">
 
-            <!-- Top Bar: URL + Quick Alert + Refresh -->
+            <!-- Top Bar: URL + Quick Alert + Restore Float + Refresh -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -59,10 +94,22 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/btnRestoreFloat"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_chip_active"
+                    android:gravity="center"
+                    android:text="⛶"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/btnCgRefresh"
                     android:layout_width="32dp"
                     android:layout_height="32dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_chip"
                     android:gravity="center"
                     android:text="↻"
@@ -70,7 +117,7 @@
                     android:textSize="15sp" />
             </LinearLayout>
 
-            <!-- Quick Coin Switcher Strip -->
+            <!-- Quick Coin Switcher Strip (Tap = switch Legend & Heatmap, Long-press = delete) -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -187,7 +234,6 @@
                 android:textSize="11sp"
                 android:visibility="gone" />
 
-            <!-- WebView Loading Bar -->
             <ProgressBar
                 android:id="@+id/webProgress"
                 style="?android:attr/progressBarStyleHorizontal"
@@ -197,7 +243,6 @@
                 android:progressTint="@color/accent_amber"
                 android:visibility="gone" />
 
-            <!-- Live CoinGlass WebView -->
             <WebView
                 android:id="@+id/coinGlassWebView"
                 android:layout_width="match_parent"
@@ -243,7 +288,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Service Status & Coin Notify Mode Banner -->
+            <!-- Service Status & 3-Way Coin Notify Mode Banner -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -290,42 +335,53 @@
                         android:checked="true" />
                 </LinearLayout>
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="🎯 币子盯盘提醒方式（均匀震动 3 次节奏）"
+                    android:textColor="#CBD5E1"
+                    android:textSize="11sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <TextView
+                        android:id="@+id/btnCoinModeOnly"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="28dp"
                         android:layout_weight="1"
-                        android:text="🎯 币子盯盘提醒（均匀震动3次）"
-                        android:textColor="#CBD5E1"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:text="仅通知"
+                        android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
                     <TextView
-                        android:id="@+id/btnCoinModeVib"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
+                        android:id="@+id/btnCoinModeOnce"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1.2"
                         android:background="@drawable/bg_chip_active"
                         android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="通知+震动"
+                        android:text="单次震动(均3)"
                         android:textColor="@color/accent_amber"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/btnCoinModeOnly"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
-                        android:layout_marginStart="5dp"
+                        android:id="@+id/btnCoinMode2Min"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1.1"
                         android:background="@drawable/bg_chip"
                         android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="仅通知"
+                        android:text="连震2分钟"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -402,308 +458,464 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Trader Monitor Status Bar -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_margin="12dp"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tvTraderSyncStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="错峰轮询运行中 (每5秒)"
-                            android:textColor="#60A5FA"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvCookieStatus"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="公开免登模式 · 建议同步币安登录态防拦截"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/btnPollNow"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="9dp"
-                        android:text="刷新"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchTraderMonitor"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true" />
-                </LinearLayout>
-
-                <!-- Poll Interval Selector -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:layout_marginVertical="9dp"
-                    android:background="#1F2A40" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="⏱ 跟单查询轮询间隔（防系统正忙）"
-                        android:textColor="#CBD5E1"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/tvPollIntervalLabel"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="当前 15 秒/次"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="7dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btnPoll10"
-                        android:layout_width="0dp"
-                        android:layout_height="30dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:text="10秒"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/btnPoll15"
-                        android:layout_width="0dp"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_chip_active"
-                        android:gravity="center"
-                        android:text="15秒"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnPoll30"
-                        android:layout_width="0dp"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:text="30秒"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/btnPoll60"
-                        android:layout_width="0dp"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:text="60秒"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-
-                    <EditText
-                        android:id="@+id/etCustomPollSec"
-                        android:layout_width="52dp"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="5dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:hint="秒"
-                        android:inputType="number"
-                        android:paddingHorizontal="4dp"
-                        android:text="15"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/btnApplyPollSec"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_btn_amber"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="定"
-                        android:textColor="#111827"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- Trader Failure Error Alert Toggle -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🚨 无法监视博主跟单时发消息报错"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="连续失败 3 次即手机强通知 + 震动（防刷屏）"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="10sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchTraderErrorAlert"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true" />
-                </LinearLayout>
-
-                <!-- Trader Notify Mode Row -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="🦅 博主盯盘提醒（连震2次×3组）"
-                        android:textColor="#CBD5E1"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/btnTraderModeVib"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
-                        android:background="@drawable/bg_chip_active"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="通知+震动"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnTraderModeOnly"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
-                        android:layout_marginStart="5dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="仅通知"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvTraderError"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:background="#26F6465D"
-                    android:padding="8dp"
-                    android:textColor="#FCA5A5"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            <!-- Traders List Container -->
-            <LinearLayout
-                android:id="@+id/tradersListContainer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingHorizontal="12dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="14dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="6dp"
-                android:text="最新开平单动态（点币种直达 CoinGlass）"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvOrdersEmpty"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:padding="24dp"
-                android:text="暂无操作记录，点击上方「刷新」拉取最新数据"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvOrders"
+            <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="12dp" />
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingBottom="12dp">
+
+                    <!-- Trader Monitor Control Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_margin="12dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tvTraderSyncStatus"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="错峰轮询运行中 (每15秒)"
+                                    android:textColor="#60A5FA"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvCookieStatus"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="公开免登模式 · 建议同步币安登录态"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:id="@+id/btnPollNow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="30dp"
+                                android:layout_marginEnd="8dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="9dp"
+                                android:text="刷新"
+                                android:textColor="@color/text_primary"
+                                android:textSize="11sp" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchTraderMonitor"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="9dp"
+                            android:background="#1F2A40" />
+
+                        <!-- Poll Interval Selector -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="⏱ 跟单查询轮询间隔"
+                                android:textColor="#CBD5E1"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/tvPollIntervalLabel"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="当前 15 秒/次"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnPoll10"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="10秒"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnPoll15"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="15秒"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnPoll30"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="30秒"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnPoll60"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="60秒"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+
+                            <EditText
+                                android:id="@+id/etCustomPollSec"
+                                android:layout_width="48dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:hint="秒"
+                                android:inputType="number"
+                                android:paddingHorizontal="4dp"
+                                android:text="15"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnApplyPollSec"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:background="@drawable/bg_btn_amber"
+                                android:gravity="center"
+                                android:paddingHorizontal="8dp"
+                                android:text="定"
+                                android:textColor="#111827"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="9dp"
+                            android:background="#1F2A40" />
+
+                        <!-- Trader Open-Order Notify Mode (4-way, independent from Error Alert) -->
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🦅 博主开单提醒（连震2次×3组 · 与下方报错独立）"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnTraderModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnTraderModeOnce"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="单次震动"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnTraderMode2Min"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1.05"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="连震2分钟"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnTraderMode5Min"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1.15"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="每5分复提醒"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="9dp"
+                            android:background="#1F2A40" />
+
+                        <!-- Independent Trader Failure Error Alert -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🚨 无法监视博主跟单报错（独立设置）"
+                                    android:textColor="#FCA5A5"
+                                    android:textSize="11.5sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="仅走下方 2 选 1，绝不套用 2 分钟连震"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="10sp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchTraderErrorAlert"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnErrModeVib"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="报错：通知 + 震动"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnErrModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="报错：仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvTraderError"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="#26F6465D"
+                            android:padding="8dp"
+                            android:textColor="#FCA5A5"
+                            android:textSize="11sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <!-- Traders List Container -->
+                    <LinearLayout
+                        android:id="@+id/tradersListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="12dp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="14dp"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="6dp"
+                        android:text="最新开平单动态（点币种直达 Legend 看盘）"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvOrdersEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:padding="20dp"
+                        android:text="暂无操作记录，点击上方「刷新」拉取最新数据"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvOrders"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:nestedScrollingEnabled="false"
+                        android:paddingHorizontal="12dp" />
+                </LinearLayout>
+            </ScrollView>
         </LinearLayout>
 
-        <!-- ==================== TAB 4: LOCAL MESSAGES & VIBRATION ==================== -->
+        <!-- ==================== TAB 4: 老大 (PURE DIRECT sanhe6.com WEBVIEW) ==================== -->
+        <LinearLayout
+            android:id="@+id/tabLaoda"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:background="@color/bg_header"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp">
+
+                <TextView
+                    android:id="@+id/btnSanheBack"
+                    android:layout_width="32dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:text="←"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/tvSanheUrl"
+                    android:layout_width="0dp"
+                    android:layout_height="30dp"
+                    android:layout_marginHorizontal="6dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_chip"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:maxLines="1"
+                    android:paddingHorizontal="8dp"
+                    android:text="https://www.sanhe6.com/"
+                    android:textColor="#93C5FD"
+                    android:textSize="11sp"
+                    android:typeface="monospace" />
+
+                <TextView
+                    android:id="@+id/btnSanheHome"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="首页"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnSanheRefresh"
+                    android:layout_width="32dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:text="↻"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <ProgressBar
+                android:id="@+id/sanheProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:max="100"
+                android:progressTint="@color/accent_amber"
+                android:visibility="gone" />
+
+            <!-- Direct unmodified native WebView of https://www.sanhe6.com/ -->
+            <WebView
+                android:id="@+id/sanheWebView"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <!-- ==================== TAB 5: LOCAL MESSAGES & VIBRATION ==================== -->
         <LinearLayout
             android:id="@+id/tabMessages"
             android:layout_width="match_parent"
@@ -753,294 +965,449 @@
                     android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Local Dual Notify & Vibration Settings Card -->
-            <LinearLayout
+            <ScrollView
                 android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingBottom="12dp">
+
+                    <!-- 3 Independent Notification Modes + Volume Key Stop Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_margin="12dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="12dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="① 🎯 币子盯盘（均匀震动 3 次）"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnMsgCoinOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnMsgCoinOnce"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1.2"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="单次震动(均3)"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnMsgCoin2Min"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1.1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="连震2分钟"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="9dp"
+                            android:text="② 🦅 博主开单跟单（连震 2 次 × 3 组）"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnMsgTraderOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnMsgTraderOnce"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="单次震动"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnMsgTrader2Min"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1.05"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="连震2分钟"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/btnMsgTrader5Min"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="4dp"
+                                android:layout_weight="1.15"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="每5分复提醒"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="9dp"
+                            android:text="③ 🚨 无法监视博主跟单报错（独立 2 选 1）"
+                            android:textColor="#FCA5A5"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnMsgErrVib"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="通知 + 震动"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnMsgErrOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="8dp"
+                            android:background="#1F2A40" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🔊 按任意音量键立即停止震动"
+                                    android:textColor="@color/accent_green"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="连震 2 分钟期间按音量+或音量-秒停"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="10sp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchVolKeyStop"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="同时播放警报提示音"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12sp" />
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchSound"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnTestCoinAlert"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_btn_amber"
+                                android:gravity="center"
+                                android:text="测币子"
+                                android:textColor="#111827"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btnTestTraderAlert"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="测博主"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/btnStopVib"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="停震"
+                                android:textColor="@color/text_primary"
+                                android:textSize="11sp" />
+
+                            <TextView
+                                android:id="@+id/btnBatteryOpt"
+                                android:layout_width="0dp"
+                                android:layout_height="30dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="1.1"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="防杀后台"
+                                android:textColor="@color/accent_green"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Message Category Filters -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="12dp"
+                        android:paddingBottom="8dp">
+
+                        <TextView
+                            android:id="@+id/btnFilterAll"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_chip_active"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="全部"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnFilterPrice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🎯 点位"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnFilterSpike"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="⚡ 插针"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnFilterTrader"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🦅 熬鹰"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnFilterError"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="⚠️ 异常"
+                            android:textColor="#FCA5A5"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvMessagesEmpty"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:padding="28dp"
+                        android:text="暂无本地告警消息\n点上方「测币子 / 测博主」可体验震动节奏与音量键停震"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvMessages"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:nestedScrollingEnabled="false"
+                        android:paddingHorizontal="12dp" />
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- ==================== DRAGGABLE FLOATING WINDOW (CHART TAB ONLY) ==================== -->
+        <LinearLayout
+            android:id="@+id/floatContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="24dp"
+            android:elevation="12dp"
+            android:gravity="end"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/floatMenu"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_margin="12dp"
-                android:background="@drawable/bg_card"
+                android:layout_marginBottom="6dp"
+                android:background="@drawable/bg_float_menu"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:padding="6dp"
+                android:visibility="gone">
 
-                <!-- Coin Alert Notify Mode -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/btnFloatWatch"
+                    android:layout_width="86dp"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_btn_amber"
+                    android:gravity="center"
+                    android:text="📈 看盘"
+                    android:textColor="#111827"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
 
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🎯 币子盯盘提醒方式"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="震动节奏：均匀震动 3 次"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="10sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/btnMsgCoinVib"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_chip_active"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="通知+震动"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnMsgCoinOnly"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="5dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="仅通知"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <!-- Trader Alert Notify Mode -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="9dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🦅 博主盯盘提醒方式"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="震动节奏：连震两次 × 3 组"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="10sp" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/btnMsgTraderVib"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_chip_active"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="通知+震动"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnMsgTraderOnly"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="5dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="仅通知"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                <TextView
+                    android:id="@+id/btnFloatExit"
+                    android:layout_width="86dp"
+                    android:layout_height="34dp"
                     android:layout_marginTop="6dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="同时播放警报提示音"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchSound"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/btnTestCoinAlert"
-                        android:layout_width="0dp"
-                        android:layout_height="32dp"
-                        android:layout_weight="1.1"
-                        android:background="@drawable/bg_btn_amber"
-                        android:gravity="center"
-                        android:text="测币子(均3)"
-                        android:textColor="#111827"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnTestTraderAlert"
-                        android:layout_width="0dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="1.15"
-                        android:background="@drawable/bg_chip_active"
-                        android:gravity="center"
-                        android:text="测博主(连2×3)"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/btnStopVib"
-                        android:layout_width="0dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="0.7"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:text="停震"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11sp" />
-
-                    <TextView
-                        android:id="@+id/btnBatteryOpt"
-                        android:layout_width="0dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="5dp"
-                        android:layout_weight="0.95"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:text="防杀后台"
-                        android:textColor="@color/accent_green"
-                        android:textSize="11sp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- Message Category Filters -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="8dp">
-
-                <TextView
-                    android:id="@+id/btnFilterAll"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:background="@drawable/bg_chip_active"
-                    android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="全部"
-                    android:textColor="@color/accent_amber"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/btnFilterPrice"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
                     android:background="@drawable/bg_chip"
                     android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="🎯 点位"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/btnFilterSpike"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_chip"
-                    android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="⚡ 插针"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/btnFilterTrader"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_chip"
-                    android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="🦅 熬鹰"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/btnFilterError"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_chip"
-                    android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="⚠️ 异常"
+                    android:text="✕ 退出"
                     android:textColor="#FCA5A5"
-                    android:textSize="11sp" />
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <TextView
-                android:id="@+id/tvMessagesEmpty"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:id="@+id/floatBall"
+                android:layout_width="50dp"
+                android:layout_height="50dp"
+                android:alpha="0.88"
+                android:background="@drawable/bg_float_ball"
                 android:gravity="center"
-                android:padding="28dp"
-                android:text="暂无本地告警消息\n点上方「测通知+强震」可立即体验手机提醒"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:visibility="gone" />
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvMessages"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="12dp" />
+                android:lineSpacingExtra="-2dp"
+                android:text="悬浮\n看盘"
+                android:textColor="#111827"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Bottom Navigation -->
+    <!-- 5-Tab Bottom Navigation -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"

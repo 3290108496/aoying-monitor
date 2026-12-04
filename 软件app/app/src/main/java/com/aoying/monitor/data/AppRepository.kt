@@ -3,12 +3,15 @@ package com.aoying.monitor.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.aoying.monitor.model.AppSettings
+import com.aoying.monitor.model.CoinNotifyMode
+import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.LocalMessage
 import com.aoying.monitor.model.MonitorRuntimeStatus
 import com.aoying.monitor.model.NotifyMode
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.TickerSnapshot
 import com.aoying.monitor.model.TraderConfig
+import com.aoying.monitor.model.TraderNotifyMode
 import com.aoying.monitor.model.TraderOrderItem
 import com.aoying.monitor.model.TraderPosition
 import com.aoying.monitor.model.TraderSyncState
@@ -45,6 +48,9 @@ class AppRepository private constructor(context: Context) {
 
     private val _tickers = MutableStateFlow<Map<String, TickerSnapshot>>(emptyMap())
     val tickers: StateFlow<Map<String, TickerSnapshot>> = _tickers.asStateFlow()
+
+    private val _quickCoins = MutableStateFlow(loadQuickCoins())
+    val quickCoins: StateFlow<List<String>> = _quickCoins.asStateFlow()
 
     private val _runtimeStatus = MutableStateFlow(MonitorRuntimeStatus())
     val runtimeStatus: StateFlow<MonitorRuntimeStatus> = _runtimeStatus.asStateFlow()
@@ -163,6 +169,25 @@ class AppRepository private constructor(context: Context) {
         }
     }
 
+    fun addQuickCoin(rawSymbol: String) {
+        val sym = FormatUtils.normalizeSymbol(rawSymbol)
+        val current = _quickCoins.value
+        if (current.contains(sym)) return
+        val next = listOf(sym) + current
+        _quickCoins.value = next
+        saveQuickCoins(next)
+    }
+
+    fun removeQuickCoin(symbol: String): Boolean {
+        val current = _quickCoins.value
+        if (current.size <= 1) return false
+        val next = current.filterNot { it.equals(symbol, ignoreCase = true) }
+        if (next.isEmpty()) return false
+        _quickCoins.value = next
+        saveQuickCoins(next)
+        return true
+    }
+
     fun getPrice(symbol: String): Double? {
         return _tickers.value[symbol.uppercase()]?.price
     }
@@ -176,15 +201,49 @@ class AppRepository private constructor(context: Context) {
         return runCatching {
             val parsed = gson.fromJson(raw, AppSettings::class.java) ?: AppSettings()
             val isLegacyV1 = !raw.contains("traderErrorAlertEnabled")
-            val hasNotifyModes = raw.contains("coinNotifyMode") && raw.contains("traderNotifyMode")
+            val hasV13Modes = raw.contains("coinAlertMode") && raw.contains("traderAlertMode") && raw.contains("errorAlertMode")
+            val hasVolKey = raw.contains("volumeKeyStopsVibration")
+
+            val coinMode = if (hasV13Modes) {
+                parsed.coinAlertMode
+            } else if (raw.contains("coinNotifyMode") && parsed.coinNotifyMode == NotifyMode.NOTIFY_ONLY) {
+                CoinNotifyMode.NOTIFY_ONLY
+            } else {
+                CoinNotifyMode.VIBRATE_ONCE
+            }
+
+            val traderMode = if (hasV13Modes) {
+                parsed.traderAlertMode
+            } else if (raw.contains("traderNotifyMode") && parsed.traderNotifyMode == NotifyMode.NOTIFY_ONLY) {
+                TraderNotifyMode.NOTIFY_ONLY
+            } else {
+                TraderNotifyMode.VIBRATE_ONCE
+            }
+
+            val errMode = if (hasV13Modes) parsed.errorAlertMode else ErrorNotifyMode.NOTIFY_AND_VIBRATE
+
             parsed.copy(
                 pollIntervalSec = if (isLegacyV1 && parsed.pollIntervalSec <= 5) 15 else parsed.pollIntervalSec.coerceIn(5, 300),
                 traderErrorAlertEnabled = if (isLegacyV1) true else parsed.traderErrorAlertEnabled,
                 traderErrorThreshold = if (parsed.traderErrorThreshold <= 0) 3 else parsed.traderErrorThreshold,
-                coinNotifyMode = if (hasNotifyModes) parsed.coinNotifyMode else NotifyMode.NOTIFY_AND_VIBRATE,
-                traderNotifyMode = if (hasNotifyModes) parsed.traderNotifyMode else NotifyMode.NOTIFY_AND_VIBRATE
+                coinAlertMode = coinMode,
+                traderAlertMode = traderMode,
+                errorAlertMode = errMode,
+                volumeKeyStopsVibration = if (hasVolKey) parsed.volumeKeyStopsVibration else true
             )
         }.getOrDefault(AppSettings())
+    }
+
+    private fun loadQuickCoins(): List<String> {
+        val raw = prefs.getString(KEY_QUICK_COINS, null)
+        if (raw.isNullOrBlank()) return DEFAULT_QUICK_COINS
+        val type = object : TypeToken<List<String>>() {}.type
+        val parsed = runCatching { gson.fromJson<List<String>>(raw, type) }.getOrNull()
+        return if (parsed.isNullOrEmpty()) DEFAULT_QUICK_COINS else parsed
+    }
+
+    private fun saveQuickCoins(list: List<String>) {
+        prefs.edit().putString(KEY_QUICK_COINS, gson.toJson(list)).apply()
     }
 
     private fun loadAlerts(): List<PriceAlert> {
@@ -247,8 +306,11 @@ class AppRepository private constructor(context: Context) {
         private const val KEY_SYNC_STATES = "sync_states"
         private const val KEY_ORDERS = "recent_orders"
         private const val KEY_MESSAGES = "local_messages"
+        private const val KEY_QUICK_COINS = "quick_coins"
         private const val MAX_MESSAGES = 200
         private const val MAX_RECENT_ORDERS = 30
+
+        val DEFAULT_QUICK_COINS = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "PEPEUSDT")
 
         val DEFAULT_TRADER = TraderConfig(
             id = "5075281354358777856",

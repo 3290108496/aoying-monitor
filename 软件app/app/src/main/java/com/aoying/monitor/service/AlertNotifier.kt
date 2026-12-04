@@ -17,17 +17,24 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.aoying.monitor.R
 import com.aoying.monitor.data.AppRepository
+import com.aoying.monitor.model.CoinNotifyMode
+import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.LocalMessage
-import com.aoying.monitor.model.NotifyMode
+import com.aoying.monitor.model.TraderNotifyMode
 import com.aoying.monitor.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicInteger
 
 object AlertNotifier {
 
     const val CHANNEL_FOREGROUND = "aoying_fg_monitor"
-    // v2 channels disable system default vibration so VibrationHelper controls exact distinct rhythms
-    // and "仅通知消息" mode stays 100% vibration-free.
     const val CHANNEL_ALERT_SOUND = "aoying_alert_sound_v2"
     const val CHANNEL_ALERT_SILENT = "aoying_alert_silent_v2"
 
@@ -37,6 +44,8 @@ object AlertNotifier {
 
     private val notifyIdCounter = AtomicInteger(2000)
     private val activeAlertNotifIds = CopyOnWriteArraySet<Int>()
+    private val repeatScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val traderRepeatJobs = ConcurrentHashMap<Long, Job>()
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -107,12 +116,22 @@ object AlertNotifier {
             .build()
     }
 
+    fun cancelTraderRepeatReminders(msgId: Long? = null) {
+        if (msgId != null) {
+            traderRepeatJobs.remove(msgId)?.cancel()
+        } else {
+            traderRepeatJobs.values.forEach { it.cancel() }
+            traderRepeatJobs.clear()
+        }
+    }
+
     fun clearAlertNotifications(context: Context) {
         val nm = NotificationManagerCompat.from(context)
         for (id in activeAlertNotifIds) {
             runCatching { nm.cancel(id) }
         }
         activeAlertNotifIds.clear()
+        cancelTraderRepeatReminders()
         VibrationHelper.cancel(context)
     }
 
@@ -124,27 +143,69 @@ object AlertNotifier {
         title: String,
         body: String,
         cgMode: String = "tv",
-        saveToMessageCenter: Boolean = true,
-        forceVibrate: Boolean? = null
+        saveToMessageCenter: Boolean = true
     ) {
-        ensureChannels(context)
-        val repo = AppRepository.getInstance(context)
+        val appCtx = context.applicationContext
+        ensureChannels(appCtx)
+        val repo = AppRepository.getInstance(appCtx)
         val settings = repo.settings.value
 
-        val isTraderCategory = (type == "trader" || type == "error")
-        val mode = if (isTraderCategory) settings.traderNotifyMode else settings.coinNotifyMode
-        val shouldVibrate = forceVibrate ?: (mode == NotifyMode.NOTIFY_AND_VIBRATE)
+        var shouldVibrate = false
+        var vibLabel = "仅通知消息（未震动）"
+        var scheduleTrader5MinRepeat = false
 
-        val vibLabel = when {
-            !shouldVibrate -> "仅通知消息（未震动）"
-            isTraderCategory -> "博主震动（连震2次×3组）"
-            else -> "币子震动（均匀震动3次）"
+        when (type) {
+            "error" -> {
+                // 无法监视博主跟单报错：独立 2 选 1（通知+震动 / 仅通知），绝不连震 2 分钟
+                shouldVibrate = settings.errorAlertMode == ErrorNotifyMode.NOTIFY_AND_VIBRATE
+                vibLabel = if (shouldVibrate) "跟单报错 · 通知+单次震动" else "跟单报错 · 仅通知（未震动）"
+            }
+            "trader" -> {
+                // 博主开单跟单：独立 4 选 1
+                when (settings.traderAlertMode) {
+                    TraderNotifyMode.NOTIFY_ONLY -> {
+                        shouldVibrate = false
+                        vibLabel = "博主跟单 · 仅通知（未震动）"
+                    }
+                    TraderNotifyMode.VIBRATE_ONCE -> {
+                        shouldVibrate = true
+                        vibLabel = "博主跟单 · 单次震动（连2×3）"
+                    }
+                    TraderNotifyMode.VIBRATE_2MIN -> {
+                        shouldVibrate = true
+                        vibLabel = "博主跟单 · 连续震动 2 分钟"
+                    }
+                    TraderNotifyMode.REPEAT_5MIN -> {
+                        shouldVibrate = true
+                        scheduleTrader5MinRepeat = true
+                        vibLabel = "博主跟单 · 每5分未读复提醒"
+                    }
+                }
+            }
+            else -> {
+                // 币子盯盘（price / spike）：独立 3 选 1
+                when (settings.coinAlertMode) {
+                    CoinNotifyMode.NOTIFY_ONLY -> {
+                        shouldVibrate = false
+                        vibLabel = "币子盯盘 · 仅通知（未震动）"
+                    }
+                    CoinNotifyMode.VIBRATE_ONCE -> {
+                        shouldVibrate = true
+                        vibLabel = "币子盯盘 · 单次均匀震动3次"
+                    }
+                    CoinNotifyMode.VIBRATE_2MIN -> {
+                        shouldVibrate = true
+                        vibLabel = "币子盯盘 · 连续震动 2 分钟"
+                    }
+                }
+            }
         }
 
+        val msgId = System.currentTimeMillis() + notifyIdCounter.incrementAndGet()
         if (saveToMessageCenter) {
             repo.addLocalMessage(
                 LocalMessage(
-                    id = System.currentTimeMillis() + notifyIdCounter.incrementAndGet(),
+                    id = msgId,
                     type = type,
                     symbol = symbol,
                     title = title,
@@ -159,13 +220,59 @@ object AlertNotifier {
         }
 
         if (shouldVibrate) {
-            if (isTraderCategory) {
-                VibrationHelper.vibrateTraderDoubleX3(context)
-            } else {
-                VibrationHelper.vibrateCoinEvenX3(context)
+            when (type) {
+                "error" -> VibrationHelper.vibrateErrorOnce(appCtx)
+                "trader" -> VibrationHelper.vibrateTraderDoubleX3(
+                    appCtx,
+                    loop2Min = settings.traderAlertMode == TraderNotifyMode.VIBRATE_2MIN
+                )
+                else -> VibrationHelper.vibrateCoinEvenX3(
+                    appCtx,
+                    loop2Min = settings.coinAlertMode == CoinNotifyMode.VIBRATE_2MIN
+                )
             }
         }
 
+        postSystemNotification(appCtx, type, symbol, title, body, cgMode, shouldVibrate, settings.soundEnabled)
+
+        // 博主跟单「每 5 分钟复提醒」：若该条消息一直未读，每隔 5 分钟按博主节奏复震提醒一次（最多 12 次防彻夜耗电）
+        if (scheduleTrader5MinRepeat && saveToMessageCenter) {
+            traderRepeatJobs[msgId]?.cancel()
+            traderRepeatJobs[msgId] = repeatScope.launch {
+                for (round in 2..12) {
+                    delay(5 * 60_000L)
+                    val stillUnread = repo.messages.value.any { it.id == msgId && it.unread }
+                    val stillRepeatMode = repo.settings.value.traderAlertMode == TraderNotifyMode.REPEAT_5MIN
+                    if (!stillUnread || !stillRepeatMode) break
+
+                    VibrationHelper.vibrateTraderDoubleX3(appCtx, loop2Min = false)
+                    postSystemNotification(
+                        appCtx,
+                        type = "trader",
+                        symbol = symbol,
+                        title = "🔔 未读复提醒(第${round}次) | $title",
+                        body = "$body\n（点击已读或停止震动即可关闭每5分提醒）",
+                        cgMode = cgMode,
+                        shouldVibrate = true,
+                        soundEnabled = repo.settings.value.soundEnabled
+                    )
+                }
+                traderRepeatJobs.remove(msgId)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postSystemNotification(
+        context: Context,
+        type: String,
+        symbol: String,
+        title: String,
+        body: String,
+        cgMode: String,
+        shouldVibrate: Boolean,
+        soundEnabled: Boolean
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -176,7 +283,7 @@ object AlertNotifier {
 
         val notifId = notifyIdCounter.incrementAndGet()
         activeAlertNotifIds.add(notifId)
-        val channelId = if (settings.soundEnabled) CHANNEL_ALERT_SOUND else CHANNEL_ALERT_SILENT
+        val channelId = if (soundEnabled) CHANNEL_ALERT_SOUND else CHANNEL_ALERT_SILENT
 
         val openChartIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -204,7 +311,7 @@ object AlertNotifier {
         val primaryActionLabel = if (type == "error" || cgMode == "traders") {
             "去熬鹰页排查"
         } else {
-            "直达 CoinGlass 看盘"
+            "直达 Legend 看盘"
         }
 
         val builder = NotificationCompat.Builder(context, channelId)

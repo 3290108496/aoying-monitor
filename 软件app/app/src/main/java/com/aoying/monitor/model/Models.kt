@@ -11,6 +11,24 @@ enum class RepeatMode(val label: String) {
     COOLDOWN_5M("冷却5分钟重复")
 }
 
+enum class CoinNotifyMode(val label: String) {
+    NOTIFY_ONLY("仅通知"),
+    VIBRATE_ONCE("单次震动(均3)"),
+    VIBRATE_2MIN("连震2分钟")
+}
+
+enum class TraderNotifyMode(val label: String) {
+    NOTIFY_ONLY("仅通知"),
+    VIBRATE_ONCE("单次震动"),
+    VIBRATE_2MIN("连震2分钟"),
+    REPEAT_5MIN("每5分复提醒")
+}
+
+enum class ErrorNotifyMode(val label: String) {
+    NOTIFY_AND_VIBRATE("通知+震动"),
+    NOTIFY_ONLY("仅通知")
+}
+
 enum class NotifyMode(val label: String, val shortLabel: String) {
     NOTIFY_AND_VIBRATE("通知消息并震动", "通知+震动"),
     NOTIFY_ONLY("仅通知消息", "仅通知")
@@ -105,6 +123,10 @@ data class AppSettings(
     val mergeWindowSec: Int = 15,
     val traderErrorAlertEnabled: Boolean = true,
     val traderErrorThreshold: Int = 3,
+    val coinAlertMode: CoinNotifyMode = CoinNotifyMode.VIBRATE_ONCE,
+    val traderAlertMode: TraderNotifyMode = TraderNotifyMode.VIBRATE_ONCE,
+    val errorAlertMode: ErrorNotifyMode = ErrorNotifyMode.NOTIFY_AND_VIBRATE,
+    val volumeKeyStopsVibration: Boolean = true,
     val coinNotifyMode: NotifyMode = NotifyMode.NOTIFY_AND_VIBRATE,
     val traderNotifyMode: NotifyMode = NotifyMode.NOTIFY_AND_VIBRATE,
     val vibrationMode: VibrationMode = VibrationMode.PULSE_5,

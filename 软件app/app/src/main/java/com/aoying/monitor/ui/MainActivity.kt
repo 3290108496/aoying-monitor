@@ -11,6 +11,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -40,9 +42,11 @@ import com.aoying.monitor.databinding.ActivityMainBinding
 import com.aoying.monitor.databinding.DialogAddAlertBinding
 import com.aoying.monitor.databinding.DialogAddTraderBinding
 import com.aoying.monitor.model.AlertCondition
-import com.aoying.monitor.model.NotifyMode
+import com.aoying.monitor.model.CoinNotifyMode
+import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.RepeatMode
+import com.aoying.monitor.model.TraderNotifyMode
 import com.aoying.monitor.network.BinancePriceWsClient
 import com.aoying.monitor.service.AlertNotifier
 import com.aoying.monitor.service.MonitorForegroundService
@@ -52,6 +56,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
@@ -62,11 +67,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var orderAdapter: TraderOrderAdapter
     private lateinit var messageAdapter: LocalMessageAdapter
 
-    private val quickCoins = mutableListOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "PEPEUSDT")
     private val coinChipViews = LinkedHashMap<String, TextView>()
     private var currentSymbol = "BTCUSDT"
     private var currentCgMode = "tv" // "tv" (Legend) | "heatmap" | "overview"
     private var currentMsgFilter = "all"
+    private var activeTabId = R.id.nav_chart
+
+    // Floating window state on 看盘 tab
+    private var immersiveNavHidden = false
+    private var floatDismissedByExit = false
+    private var sanheLoaded = false
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -82,8 +92,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         repo = AppRepository.getInstance(this)
+        currentSymbol = repo.quickCoins.value.firstOrNull() ?: "BTCUSDT"
 
         setupCoinGlassWebView()
+        setupSanheWebView()
+        setupFloatingWindow()
         setupBottomNavigation()
         setupChartControls()
         setupAlertsTab()
@@ -91,6 +104,12 @@ class MainActivity : AppCompatActivity() {
         setupMessagesTab()
         setupBackNavigation()
         observeStateFlows()
+
+        binding.vibStopBanner.setOnClickListener {
+            VibrationHelper.cancel(this)
+            AlertNotifier.cancelTraderRepeatReminders()
+            Toast.makeText(this, "已停止手机震动", Toast.LENGTH_SHORT).show()
+        }
 
         requestNotificationPermissionIfNeeded()
 
@@ -100,6 +119,7 @@ class MainActivity : AppCompatActivity() {
 
         handleIncomingIntent(intent)
         loadCoinGlassPage(currentSymbol, currentCgMode)
+        syncFloatingAndNavVisibility()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -108,10 +128,28 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val isVolKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+        if (isVolKey &&
+            repo.settings.value.volumeKeyStopsVibration &&
+            VibrationHelper.state.value.active
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                VibrationHelper.cancel(this)
+                AlertNotifier.cancelTraderRepeatReminders()
+                Toast.makeText(this, "🔊 已通过音量键停止震动", Toast.LENGTH_SHORT).show()
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         if (intent.getBooleanExtra(AlertNotifier.EXTRA_STOP_VIBRATION, false)) {
             VibrationHelper.cancel(this)
+            AlertNotifier.cancelTraderRepeatReminders()
         }
         val sym = intent.getStringExtra(AlertNotifier.EXTRA_OPEN_SYMBOL)
         val mode = intent.getStringExtra(AlertNotifier.EXTRA_CG_MODE)
@@ -151,8 +189,7 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = true
             displayZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString =
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            userAgentString = MOBILE_CHROME_UA
         }
 
         wv.webChromeClient = object : WebChromeClient() {
@@ -180,15 +217,154 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 「老大」Tab：直接原样加载 https://www.sanhe6.com/，不做任何 CSS/JS 适配改动
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupSanheWebView() {
+        val wv = binding.sanheWebView
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(wv, true)
+        }
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = MOBILE_CHROME_UA
+        }
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (newProgress in 1..99) {
+                    binding.sanheProgress.visibility = View.VISIBLE
+                    binding.sanheProgress.progress = newProgress
+                } else {
+                    binding.sanheProgress.visibility = View.GONE
+                }
+            }
+        }
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
+                if (!url.isNullOrBlank()) {
+                    binding.tvSanheUrl.text = url
+                }
+            }
+        }
+
+        binding.btnSanheBack.setOnClickListener {
+            if (wv.canGoBack()) wv.goBack()
+        }
+        binding.btnSanheHome.setOnClickListener {
+            wv.loadUrl(SANHE_URL)
+        }
+        binding.btnSanheRefresh.setOnClickListener {
+            wv.reload()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupFloatingWindow() {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startTransX = 0f
+        var startTransY = 0f
+        var moved = false
+
+        binding.floatBall.setOnTouchListener { _, event ->
+            val container = binding.floatContainer
+            val parent = binding.contentFrame
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startTransX = container.translationX
+                    startTransY = container.translationY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (abs(dx) > 12f || abs(dy) > 12f) moved = true
+                    if (moved) {
+                        val minTx = -(parent.width - container.width - container.paddingEnd - 24f).coerceAtLeast(0f)
+                        val maxTx = 0f
+                        val minTy = -(parent.height - container.height - 48f).coerceAtLeast(0f)
+                        val maxTy = 0f
+                        container.translationX = (startTransX + dx).coerceIn(minTx, maxTx)
+                        container.translationY = (startTransY + dy).coerceIn(minTy, maxTy)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!moved) {
+                        val isOpen = binding.floatMenu.visibility == View.VISIBLE
+                        binding.floatMenu.visibility = if (isOpen) View.GONE else View.VISIBLE
+                    } else {
+                        // Snap smoothly to left or right edge
+                        val minTx = -(parent.width - container.width - 24f).coerceAtLeast(0f)
+                        val targetX = if (container.translationX < minTx / 2f) minTx else 0f
+                        container.animate().translationX(targetX).setDuration(160).start()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        binding.btnFloatWatch.setOnClickListener {
+            immersiveNavHidden = true
+            floatDismissedByExit = false
+            binding.floatMenu.visibility = View.GONE
+            syncFloatingAndNavVisibility()
+            Toast.makeText(this, "已隐藏底部栏进入沉浸看盘", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnFloatExit.setOnClickListener {
+            immersiveNavHidden = false
+            floatDismissedByExit = true
+            binding.floatMenu.visibility = View.GONE
+            syncFloatingAndNavVisibility()
+            Toast.makeText(this, "已退出沉浸看盘（点顶部 ⛶ 可再次呼出悬浮窗）", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnRestoreFloat.setOnClickListener {
+            floatDismissedByExit = false
+            syncFloatingAndNavVisibility()
+        }
+    }
+
+    private fun syncFloatingAndNavVisibility() {
+        val isChart = activeTabId == R.id.nav_chart
+        if (!isChart) {
+            binding.bottomNav.visibility = View.VISIBLE
+            binding.floatContainer.visibility = View.GONE
+            binding.floatMenu.visibility = View.GONE
+            binding.btnRestoreFloat.visibility = View.GONE
+            return
+        }
+        binding.bottomNav.visibility = if (immersiveNavHidden) View.GONE else View.VISIBLE
+        binding.floatContainer.visibility = if (floatDismissedByExit) View.GONE else View.VISIBLE
+        binding.btnRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
+    }
+
     private fun syncSymbolFromWebUrl(url: String?) {
         if (url.isNullOrBlank()) return
         binding.tvCgUrl.text = url.removePrefix("https://").removePrefix("www.")
         val detected = FormatUtils.extractSymbolFromCoinGlassUrl(url)
         if (detected != null && detected != currentSymbol) {
             currentSymbol = detected
-            if (!quickCoins.contains(detected)) {
-                quickCoins.add(0, detected)
-            }
+            repo.addQuickCoin(detected)
             renderCoinChips()
             updateChartHeaderOverlay()
         }
@@ -198,7 +374,7 @@ class MainActivity : AppCompatActivity() {
         val cleanSym = FormatUtils.normalizeSymbol(symbol)
         val base = FormatUtils.extractBaseAsset(cleanSym)
         return when (mode) {
-            "heatmap" -> "https://www.coinglass.com/zh/pro/futures/LiquidationHeatMap"
+            "heatmap" -> "https://www.coinglass.com/zh/pro/futures/LiquidationHeatMap?coin=$base&symbol=Binance_$cleanSym"
             "overview" -> "https://www.coinglass.com/zh/currencies/$base"
             else -> "https://legend.coinglass.com/zh?symbol=BINANCE:$cleanSym"
         }
@@ -207,9 +383,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadCoinGlassPage(symbol: String, mode: String) {
         currentSymbol = FormatUtils.normalizeSymbol(symbol)
         currentCgMode = mode
-        if (!quickCoins.contains(currentSymbol)) {
-            quickCoins.add(0, currentSymbol)
-        }
+        repo.addQuickCoin(currentSymbol)
         val url = buildCoinGlassUrl(currentSymbol, currentCgMode)
         binding.tvCgUrl.text = url.removePrefix("https://").removePrefix("www.")
         binding.coinGlassWebView.loadUrl(url)
@@ -225,10 +399,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
-            binding.tabChart.visibility = if (item.itemId == R.id.nav_chart) View.VISIBLE else View.GONE
-            binding.tabAlerts.visibility = if (item.itemId == R.id.nav_alerts) View.VISIBLE else View.GONE
-            binding.tabTraders.visibility = if (item.itemId == R.id.nav_traders) View.VISIBLE else View.GONE
-            binding.tabMessages.visibility = if (item.itemId == R.id.nav_messages) View.VISIBLE else View.GONE
+            val prevTab = activeTabId
+            activeTabId = item.itemId
+
+            binding.tabChart.visibility = if (activeTabId == R.id.nav_chart) View.VISIBLE else View.GONE
+            binding.tabAlerts.visibility = if (activeTabId == R.id.nav_alerts) View.VISIBLE else View.GONE
+            binding.tabTraders.visibility = if (activeTabId == R.id.nav_traders) View.VISIBLE else View.GONE
+            binding.tabLaoda.visibility = if (activeTabId == R.id.nav_laoda) View.VISIBLE else View.GONE
+            binding.tabMessages.visibility = if (activeTabId == R.id.nav_messages) View.VISIBLE else View.GONE
+
+            // Returning from a non-chart tab to chart brings back floating window automatically
+            if (prevTab != R.id.nav_chart && activeTabId == R.id.nav_chart) {
+                floatDismissedByExit = false
+                immersiveNavHidden = false
+            }
+            if (activeTabId == R.id.nav_laoda && !sanheLoaded) {
+                sanheLoaded = true
+                binding.sanheWebView.loadUrl(SANHE_URL)
+            }
+            syncFloatingAndNavVisibility()
             true
         }
     }
@@ -253,8 +442,9 @@ class MainActivity : AppCompatActivity() {
         coinChipViews.clear()
         val tickers = repo.tickers.value
         val dp = resources.displayMetrics.density
+        val coins = repo.quickCoins.value
 
-        for (sym in quickCoins) {
+        for (sym in coins) {
             val tv = TextView(this).apply {
                 val base = FormatUtils.extractBaseAsset(sym)
                 val price = tickers[sym]?.price
@@ -265,18 +455,20 @@ class MainActivity : AppCompatActivity() {
                 val active = sym == currentSymbol
                 setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
                 setTextColor(Color.parseColor(if (active) "#F0B90B" else "#CBD5E1"))
-                val lp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = (6 * dp).toInt() }
-                layoutParams = lp
                 setOnClickListener { loadCoinGlassPage(sym, currentCgMode) }
+                setOnLongClickListener {
+                    showDeleteQuickCoinDialog(sym)
+                    true
+                }
             }
             coinChipViews[sym] = tv
             container.addView(tv)
         }
 
-        // Custom symbol button
         val customBtn = TextView(this).apply {
             text = "+ 搜币"
             textSize = 11f
@@ -287,6 +479,29 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showCustomCoinDialog() }
         }
         container.addView(customBtn)
+    }
+
+    private fun showDeleteQuickCoinDialog(sym: String) {
+        if (repo.quickCoins.value.size <= 1) {
+            Toast.makeText(this, "至少保留 1 个自选币种", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("删除自选币种")
+            .setMessage("确认从顶部自选栏删除 $sym？")
+            .setPositiveButton("删除") { _, _ ->
+                if (repo.removeQuickCoin(sym)) {
+                    if (currentSymbol.equals(sym, ignoreCase = true)) {
+                        val fallback = repo.quickCoins.value.firstOrNull() ?: "BTCUSDT"
+                        loadCoinGlassPage(fallback, currentCgMode)
+                    } else {
+                        renderCoinChips()
+                    }
+                    Toast.makeText(this, "已删除 $sym", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun refreshCoinChipPrices() {
@@ -306,7 +521,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(36, 28, 36, 28)
         }
         AlertDialog.Builder(this)
-            .setTitle("切换 CoinGlass 币种")
+            .setTitle("添加并切换 CoinGlass 币种")
             .setView(input)
             .setPositiveButton("切过去") { _, _ ->
                 val sym = FormatUtils.normalizeSymbol(input.text.toString())
@@ -331,7 +546,7 @@ class MainActivity : AppCompatActivity() {
         if (ticker != null) {
             binding.tvLivePrice.text = FormatUtils.formatPrice(ticker.price)
             val sign = if (ticker.changePercent24h >= 0) "+" else ""
-            binding.tvLiveChg.text = "$sign${String.format("%.2f", ticker.changePercent24h)}%"
+            binding.tvLiveChg.text = "$sign${String.format(Locale.US, "%.2f", ticker.changePercent24h)}%"
             val c = Color.parseColor(if (ticker.changePercent24h >= 0) "#0ECB81" else "#F6465D")
             binding.tvLivePrice.setTextColor(c)
             binding.tvLiveChg.setTextColor(c)
@@ -340,7 +555,6 @@ class MainActivity : AppCompatActivity() {
             binding.tvLiveChg.text = ""
         }
 
-        // Trader position overlay for current symbol
         val matchingPositions = repo.positions.value.filter { it.symbol.equals(currentSymbol, ignoreCase = true) }
         if (matchingPositions.isNotEmpty()) {
             val p = matchingPositions.first()
@@ -350,10 +564,9 @@ class MainActivity : AppCompatActivity() {
                 "🦅 ${p.traderName} $dir ${FormatUtils.formatNum(p.positionAmount, 4)} @ ${FormatUtils.formatPrice(p.entryPrice)} (${p.leverage}x) | 浮盈 $sign${FormatUtils.formatNum(p.unrealizedProfit, 1)} U"
         } else {
             val activeTraders = repo.traders.value.count { it.enabled }
-            binding.tvTraderOverlay.text = "🦅 监控中（${activeTraders}位博主）· 当前在 $currentSymbol 暂无公开持仓"
+            binding.tvTraderOverlay.text = "🦅 监控中（${activeTraders}位博主）· 长按上方币种可删除"
         }
 
-        // Active price alerts strip for current symbol
         val symAlerts = repo.alerts.value.filter { it.symbol.equals(currentSymbol, true) && it.enabled }
         if (symAlerts.isNotEmpty()) {
             val summary = symAlerts.joinToString("  |  ") { a ->
@@ -387,15 +600,12 @@ class MainActivity : AppCompatActivity() {
 
         binding.switchMasterMonitor.setOnCheckedChangeListener { _, isChecked ->
             repo.updateSettings { it.copy(monitoringEnabled = isChecked) }
-            if (isChecked) {
-                MonitorForegroundService.start(this)
-            } else {
-                MonitorForegroundService.stop(this)
-            }
+            if (isChecked) MonitorForegroundService.start(this) else MonitorForegroundService.stop(this)
         }
 
-        binding.btnCoinModeVib.setOnClickListener { setCoinNotifyMode(NotifyMode.NOTIFY_AND_VIBRATE) }
-        binding.btnCoinModeOnly.setOnClickListener { setCoinNotifyMode(NotifyMode.NOTIFY_ONLY) }
+        binding.btnCoinModeOnly.setOnClickListener { setCoinAlertMode(CoinNotifyMode.NOTIFY_ONLY) }
+        binding.btnCoinModeOnce.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_ONCE) }
+        binding.btnCoinMode2Min.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_2MIN) }
     }
 
     private fun showAlertEditorDialog(editAlert: PriceAlert? = null, defaultSymbol: String = currentSymbol) {
@@ -494,10 +704,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshPriceBanner(allowRemoteFetch = true)
-
-        db.etAlertSymbol.doAfterTextChanged {
-            refreshPriceBanner(allowRemoteFetch = true)
-        }
+        db.etAlertSymbol.doAfterTextChanged { refreshPriceBanner(allowRemoteFetch = true) }
 
         var skipInitialCondSelection = true
         db.spinnerAlertCond.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -526,18 +733,13 @@ class MainActivity : AppCompatActivity() {
         db.btnPctPlus2.setOnClickListener { applyPercent(2.0) }
 
         val dialogLiveJob = lifecycleScope.launch {
-            repo.tickers.collect {
-                refreshPriceBanner(allowRemoteFetch = false)
-            }
+            repo.tickers.collect { refreshPriceBanner(allowRemoteFetch = false) }
         }
 
-        val dialogTitle = if (editAlert != null) "编辑价格点位预警" else "新建价格点位预警"
-        val positiveText = if (editAlert != null) "保存修改并继续监听" else "保存并启动监听"
-
         val dialog = AlertDialog.Builder(this)
-            .setTitle(dialogTitle)
+            .setTitle(if (editAlert != null) "编辑价格点位预警" else "新建价格点位预警")
             .setView(db.root)
-            .setPositiveButton(positiveText) { _, _ ->
+            .setPositiveButton(if (editAlert != null) "保存修改并继续监听" else "保存并启动监听") { _, _ ->
                 val sym = FormatUtils.normalizeSymbol(db.etAlertSymbol.text.toString())
                 val target = db.etAlertTarget.text.toString().trim().toDoubleOrNull()
                 if (target == null || target <= 0.0) {
@@ -625,38 +827,63 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnTraderModeVib.setOnClickListener { setTraderNotifyMode(NotifyMode.NOTIFY_AND_VIBRATE) }
-        binding.btnTraderModeOnly.setOnClickListener { setTraderNotifyMode(NotifyMode.NOTIFY_ONLY) }
+        binding.btnTraderModeOnly.setOnClickListener { setTraderAlertMode(TraderNotifyMode.NOTIFY_ONLY) }
+        binding.btnTraderModeOnce.setOnClickListener { setTraderAlertMode(TraderNotifyMode.VIBRATE_ONCE) }
+        binding.btnTraderMode2Min.setOnClickListener { setTraderAlertMode(TraderNotifyMode.VIBRATE_2MIN) }
+        binding.btnTraderMode5Min.setOnClickListener { setTraderAlertMode(TraderNotifyMode.REPEAT_5MIN) }
+
+        binding.btnErrModeVib.setOnClickListener { setErrorAlertMode(ErrorNotifyMode.NOTIFY_AND_VIBRATE) }
+        binding.btnErrModeOnly.setOnClickListener { setErrorAlertMode(ErrorNotifyMode.NOTIFY_ONLY) }
     }
 
-    private fun setCoinNotifyMode(mode: NotifyMode) {
-        repo.updateSettings { it.copy(coinNotifyMode = mode) }
-        renderNotifyModeUi(mode, repo.settings.value.traderNotifyMode)
+    private fun setCoinAlertMode(mode: CoinNotifyMode) {
+        repo.updateSettings { it.copy(coinAlertMode = mode) }
         Toast.makeText(this, "币子盯盘已切为：${mode.label}", Toast.LENGTH_SHORT).show()
     }
 
-    private fun setTraderNotifyMode(mode: NotifyMode) {
-        repo.updateSettings { it.copy(traderNotifyMode = mode) }
-        renderNotifyModeUi(repo.settings.value.coinNotifyMode, mode)
-        Toast.makeText(this, "博主盯盘已切为：${mode.label}", Toast.LENGTH_SHORT).show()
+    private fun setTraderAlertMode(mode: TraderNotifyMode) {
+        repo.updateSettings { it.copy(traderAlertMode = mode) }
+        if (mode != TraderNotifyMode.REPEAT_5MIN) {
+            AlertNotifier.cancelTraderRepeatReminders()
+        }
+        Toast.makeText(this, "博主开单提醒已切为：${mode.label}", Toast.LENGTH_SHORT).show()
     }
 
-    private fun renderNotifyModeUi(coinMode: NotifyMode, traderMode: NotifyMode) {
+    private fun setErrorAlertMode(mode: ErrorNotifyMode) {
+        repo.updateSettings { it.copy(errorAlertMode = mode) }
+        Toast.makeText(this, "跟单报错提醒已切为：${mode.label}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun renderAllAlertModeUi(
+        coinMode: CoinNotifyMode,
+        traderMode: TraderNotifyMode,
+        errorMode: ErrorNotifyMode
+    ) {
         fun style(btn: TextView, active: Boolean) {
             btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
             btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
         }
-        val coinVib = coinMode == NotifyMode.NOTIFY_AND_VIBRATE
-        style(binding.btnCoinModeVib, coinVib)
-        style(binding.btnCoinModeOnly, !coinVib)
-        style(binding.btnMsgCoinVib, coinVib)
-        style(binding.btnMsgCoinOnly, !coinVib)
 
-        val traderVib = traderMode == NotifyMode.NOTIFY_AND_VIBRATE
-        style(binding.btnTraderModeVib, traderVib)
-        style(binding.btnTraderModeOnly, !traderVib)
-        style(binding.btnMsgTraderVib, traderVib)
-        style(binding.btnMsgTraderOnly, !traderVib)
+        style(binding.btnCoinModeOnly, coinMode == CoinNotifyMode.NOTIFY_ONLY)
+        style(binding.btnCoinModeOnce, coinMode == CoinNotifyMode.VIBRATE_ONCE)
+        style(binding.btnCoinMode2Min, coinMode == CoinNotifyMode.VIBRATE_2MIN)
+        style(binding.btnMsgCoinOnly, coinMode == CoinNotifyMode.NOTIFY_ONLY)
+        style(binding.btnMsgCoinOnce, coinMode == CoinNotifyMode.VIBRATE_ONCE)
+        style(binding.btnMsgCoin2Min, coinMode == CoinNotifyMode.VIBRATE_2MIN)
+
+        style(binding.btnTraderModeOnly, traderMode == TraderNotifyMode.NOTIFY_ONLY)
+        style(binding.btnTraderModeOnce, traderMode == TraderNotifyMode.VIBRATE_ONCE)
+        style(binding.btnTraderMode2Min, traderMode == TraderNotifyMode.VIBRATE_2MIN)
+        style(binding.btnTraderMode5Min, traderMode == TraderNotifyMode.REPEAT_5MIN)
+        style(binding.btnMsgTraderOnly, traderMode == TraderNotifyMode.NOTIFY_ONLY)
+        style(binding.btnMsgTraderOnce, traderMode == TraderNotifyMode.VIBRATE_ONCE)
+        style(binding.btnMsgTrader2Min, traderMode == TraderNotifyMode.VIBRATE_2MIN)
+        style(binding.btnMsgTrader5Min, traderMode == TraderNotifyMode.REPEAT_5MIN)
+
+        style(binding.btnErrModeVib, errorMode == ErrorNotifyMode.NOTIFY_AND_VIBRATE)
+        style(binding.btnErrModeOnly, errorMode == ErrorNotifyMode.NOTIFY_ONLY)
+        style(binding.btnMsgErrVib, errorMode == ErrorNotifyMode.NOTIFY_AND_VIBRATE)
+        style(binding.btnMsgErrOnly, errorMode == ErrorNotifyMode.NOTIFY_ONLY)
     }
 
     private fun applyPollInterval(sec: Int) {
@@ -746,9 +973,7 @@ class MainActivity : AppCompatActivity() {
 
             val sw = MaterialSwitch(this).apply {
                 isChecked = trader.enabled
-                setOnCheckedChangeListener { _, checked ->
-                    repo.toggleTrader(trader.id, checked)
-                }
+                setOnCheckedChangeListener { _, checked -> repo.toggleTrader(trader.id, checked) }
             }
 
             val delBtn = TextView(this).apply {
@@ -779,16 +1004,29 @@ class MainActivity : AppCompatActivity() {
                     jumpToCoinGlass(sym, mode)
                 }
             },
-            onMarkRead = { msgId -> repo.markMessageRead(msgId) }
+            onMarkRead = { msgId ->
+                repo.markMessageRead(msgId)
+                AlertNotifier.cancelTraderRepeatReminders(msgId)
+            }
         )
         binding.rvMessages.layoutManager = LinearLayoutManager(this)
         binding.rvMessages.adapter = messageAdapter
 
-        binding.btnMsgCoinVib.setOnClickListener { setCoinNotifyMode(NotifyMode.NOTIFY_AND_VIBRATE) }
-        binding.btnMsgCoinOnly.setOnClickListener { setCoinNotifyMode(NotifyMode.NOTIFY_ONLY) }
-        binding.btnMsgTraderVib.setOnClickListener { setTraderNotifyMode(NotifyMode.NOTIFY_AND_VIBRATE) }
-        binding.btnMsgTraderOnly.setOnClickListener { setTraderNotifyMode(NotifyMode.NOTIFY_ONLY) }
+        binding.btnMsgCoinOnly.setOnClickListener { setCoinAlertMode(CoinNotifyMode.NOTIFY_ONLY) }
+        binding.btnMsgCoinOnce.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_ONCE) }
+        binding.btnMsgCoin2Min.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_2MIN) }
 
+        binding.btnMsgTraderOnly.setOnClickListener { setTraderAlertMode(TraderNotifyMode.NOTIFY_ONLY) }
+        binding.btnMsgTraderOnce.setOnClickListener { setTraderAlertMode(TraderNotifyMode.VIBRATE_ONCE) }
+        binding.btnMsgTrader2Min.setOnClickListener { setTraderAlertMode(TraderNotifyMode.VIBRATE_2MIN) }
+        binding.btnMsgTrader5Min.setOnClickListener { setTraderAlertMode(TraderNotifyMode.REPEAT_5MIN) }
+
+        binding.btnMsgErrVib.setOnClickListener { setErrorAlertMode(ErrorNotifyMode.NOTIFY_AND_VIBRATE) }
+        binding.btnMsgErrOnly.setOnClickListener { setErrorAlertMode(ErrorNotifyMode.NOTIFY_ONLY) }
+
+        binding.switchVolKeyStop.setOnCheckedChangeListener { _, checked ->
+            repo.updateSettings { it.copy(volumeKeyStopsVibration = checked) }
+        }
         binding.switchSound.setOnCheckedChangeListener { _, checked ->
             repo.updateSettings { it.copy(soundEnabled = checked) }
         }
@@ -796,26 +1034,26 @@ class MainActivity : AppCompatActivity() {
         binding.btnTestCoinAlert.setOnClickListener {
             val cur = repo.getPrice(currentSymbol)
             val priceTxt = if (cur != null) "${FormatUtils.formatPrice(cur)} USDT" else "等待实时行情"
-            val mode = repo.settings.value.coinNotifyMode
+            val mode = repo.settings.value.coinAlertMode
             AlertNotifier.dispatchAlert(
                 context = this,
                 type = "price",
                 symbol = currentSymbol,
                 title = "🎯 币子盯盘测试 · $currentSymbol",
-                body = "当前现价：$priceTxt\n当前模式：${mode.label}（开启震动时为均匀震动 3 次）",
+                body = "当前现价：$priceTxt\n当前模式：${mode.label}（均匀震动 3 次节奏，按任意音量键可停震）",
                 cgMode = "tv",
                 saveToMessageCenter = true
             )
         }
 
         binding.btnTestTraderAlert.setOnClickListener {
-            val mode = repo.settings.value.traderNotifyMode
+            val mode = repo.settings.value.traderAlertMode
             AlertNotifier.dispatchAlert(
                 context = this,
                 type = "trader",
                 symbol = currentSymbol,
                 title = "🦅 博主盯盘测试 · 熬鹰资本 【开多】$currentSymbol",
-                body = "当前模式：${mode.label}（开启震动时为连续两次震动 × 3 组）",
+                body = "当前模式：${mode.label}（连震两次 × 3 组节奏，按任意音量键可停震）",
                 cgMode = "tv",
                 saveToMessageCenter = true
             )
@@ -823,7 +1061,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnStopVib.setOnClickListener {
             VibrationHelper.cancel(this)
-            Toast.makeText(this, "已停止手机震动", Toast.LENGTH_SHORT).show()
+            AlertNotifier.cancelTraderRepeatReminders()
+            Toast.makeText(this, "已停止震动与复提醒", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnBatteryOpt.setOnClickListener {
@@ -833,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnMarkRead.setOnClickListener {
             repo.markAllMessagesRead()
             AlertNotifier.clearAlertNotifications(this)
-            Toast.makeText(this, "已一键全部已读并清理通知栏", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已一键全部已读并停止震动", Toast.LENGTH_SHORT).show()
         }
         binding.btnClearMessages.setOnClickListener {
             repo.clearAllMessages()
@@ -888,10 +1127,14 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (binding.tabChart.visibility == View.VISIBLE && binding.coinGlassWebView.canGoBack()) {
-                    binding.coinGlassWebView.goBack()
-                } else {
-                    moveTaskToBack(true)
+                when {
+                    activeTabId == R.id.nav_chart && binding.coinGlassWebView.canGoBack() -> {
+                        binding.coinGlassWebView.goBack()
+                    }
+                    activeTabId == R.id.nav_laoda && binding.sanheWebView.canGoBack() -> {
+                        binding.sanheWebView.goBack()
+                    }
+                    else -> moveTaskToBack(true)
                 }
             }
         })
@@ -900,6 +1143,18 @@ class MainActivity : AppCompatActivity() {
     private fun observeStateFlows() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    VibrationHelper.state.collect { vs ->
+                        if (vs.active) {
+                            val secTxt = if (vs.remainingSec > 0) "（剩余 ${vs.remainingSec}s）" else ""
+                            binding.tvVibStopBanner.text = "📳 ${vs.label}$secTxt · 点此或按音量键立即停止"
+                            binding.vibStopBanner.visibility = View.VISIBLE
+                        } else {
+                            binding.vibStopBanner.visibility = View.GONE
+                        }
+                    }
+                }
+
                 launch {
                     repo.settings.collect { s ->
                         binding.switchMasterMonitor.setOnCheckedChangeListener(null)
@@ -922,14 +1177,26 @@ class MainActivity : AppCompatActivity() {
                             repo.updateSettings { it.copy(traderErrorAlertEnabled = checked) }
                         }
 
-                        renderPollIntervalUi(s.pollIntervalSec)
-                        renderNotifyModeUi(s.coinNotifyMode, s.traderNotifyMode)
+                        binding.switchVolKeyStop.setOnCheckedChangeListener(null)
+                        binding.switchVolKeyStop.isChecked = s.volumeKeyStopsVibration
+                        binding.switchVolKeyStop.setOnCheckedChangeListener { _, checked ->
+                            repo.updateSettings { it.copy(volumeKeyStopsVibration = checked) }
+                        }
 
                         binding.switchSound.setOnCheckedChangeListener(null)
                         binding.switchSound.isChecked = s.soundEnabled
                         binding.switchSound.setOnCheckedChangeListener { _, checked ->
                             repo.updateSettings { it.copy(soundEnabled = checked) }
                         }
+
+                        renderPollIntervalUi(s.pollIntervalSec)
+                        renderAllAlertModeUi(s.coinAlertMode, s.traderAlertMode, s.errorAlertMode)
+                    }
+                }
+
+                launch {
+                    repo.quickCoins.collect {
+                        renderCoinChips()
                     }
                 }
 
@@ -1022,6 +1289,13 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         CookieManager.getInstance().flush()
         binding.coinGlassWebView.destroy()
+        binding.sanheWebView.destroy()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val SANHE_URL = "https://www.sanhe6.com/"
+        private const val MOBILE_CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
     }
 }

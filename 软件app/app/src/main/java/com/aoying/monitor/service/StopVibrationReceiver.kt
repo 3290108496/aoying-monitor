@@ -7,5 +7,6 @@ import android.content.Intent
 class StopVibrationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         VibrationHelper.cancel(context)
+        AlertNotifier.cancelTraderRepeatReminders()
     }
 }
