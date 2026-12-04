@@ -1660,7 +1660,7 @@ class MainActivity : AppCompatActivity() {
 
                 launch {
                     while (true) {
-                        delay(15 * 60_000L)
+                        delay(24L * 60L * 60_000L)
                         if (LicenseManager.isCurrentlyValid()) {
                             LicenseManager.verifyOnline(this@MainActivity, isBackgroundRecheck = true)
                         }

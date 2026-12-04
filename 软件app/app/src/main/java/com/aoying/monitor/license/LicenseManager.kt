@@ -79,9 +79,6 @@ object LicenseManager {
     private val _state = MutableStateFlow<LicenseState>(LicenseState.Checking)
     val state: StateFlow<LicenseState> = _state.asStateFlow()
 
-    @Volatile
-    private var consecutiveRecheckNetFailures = 0
-
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
@@ -166,8 +163,9 @@ object LicenseManager {
 
     /**
      * Full online verification.
-     * - Cold start (isBackgroundRecheck = false): zero offline grace period; requires live authoritative time.
-     * - Background recheck (isBackgroundRecheck = true): tolerates 1 transient dropout (15m), locks on 2nd failure or expiry.
+     * - Cold start (isBackgroundRecheck = false): requires live authoritative time.
+     * - 24h runtime recheck (isBackgroundRecheck = true): if network is temporarily unavailable while already valid,
+     *   do nothing and keep running; only lock when authoritative time confirms expiry.
      */
     suspend fun verifyOnline(context: Context, isBackgroundRecheck: Boolean = false): LicenseState =
         withContext(Dispatchers.IO) {
@@ -202,17 +200,13 @@ object LicenseManager {
             val rawNetSec = fetchAuthoritativeEpochSec()
             if (rawNetSec == null) {
                 if (isBackgroundRecheck && _state.value is LicenseState.Valid) {
-                    consecutiveRecheckNetFailures++
-                    if (consecutiveRecheckNetFailures < 2) {
-                        return@withContext _state.value
-                    }
+                    return@withContext _state.value
                 }
                 val err = LicenseState.NetworkError(deviceId, "无法连接权威时间服务器，请保持联网后点击重试")
                 _state.value = err
                 return@withContext err
             }
 
-            consecutiveRecheckNetFailures = 0
             val lastSeen = prefs.getLong(KEY_LAST_NET_SEC, 0L)
             val authoritativeNow = maxOf(rawNetSec, lastSeen)
             if (authoritativeNow > lastSeen) {
@@ -278,7 +272,6 @@ object LicenseManager {
             .putLong(KEY_LAST_NET_SEC, authoritativeNow)
             .apply()
 
-        consecutiveRecheckNetFailures = 0
         val valid = LicenseState.Valid(
             deviceId = deviceId,
             expireAtSec = parsed.expireAtSec,

@@ -76,11 +76,8 @@ class MonitorForegroundService : Service() {
             ACTION_POLL_TRADERS_NOW -> {
                 ensureForeground()
                 serviceScope.launch {
-                    val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = true)
-                    if (st is LicenseManager.LicenseState.Valid) {
+                    if (LicenseManager.isCurrentlyValid()) {
                         copyTradeEngine.pollAllEnabledOnce()
-                    } else {
-                        handleUnauthorizedStop(st)
                     }
                 }
                 return START_STICKY
@@ -164,9 +161,9 @@ class MonitorForegroundService : Service() {
         if (licenseGuardJob != null && licenseGuardJob?.isActive == true) return
         licenseGuardJob = serviceScope.launch {
             while (isActive) {
-                delay(15 * 60_000L)
+                delay(24L * 60L * 60_000L)
                 val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = true)
-                if (st !is LicenseManager.LicenseState.Valid) {
+                if (st is LicenseManager.LicenseState.Expired || st is LicenseManager.LicenseState.Tampered) {
                     handleUnauthorizedStop(st)
                     break
                 }
