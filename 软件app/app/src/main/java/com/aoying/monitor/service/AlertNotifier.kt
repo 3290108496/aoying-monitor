@@ -108,7 +108,7 @@ object AlertNotifier {
 
         return NotificationCompat.Builder(context, CHANNEL_FOREGROUND)
             .setSmallIcon(R.drawable.ic_notify_radar)
-            .setContentTitle("熬鹰盯盘运行中")
+            .setContentTitle("干洗狗庄运行中")
             .setContentText(statusText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

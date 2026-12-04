@@ -1,0 +1,1 @@
+-keep class com.aoying.keygen.KeygenStore$** { *; }

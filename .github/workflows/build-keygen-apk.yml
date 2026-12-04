@@ -1,0 +1,42 @@
+name: Build Keygen APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '算号器app/**'
+      - '.github/workflows/build-keygen-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-keygen-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Stage Keygen project to ASCII path and Build Debug APK
+        run: |
+          rm -rf /tmp/ganxi-keygen-build
+          mkdir -p /tmp/ganxi-keygen-build
+          cp -a "算号器app"/. /tmp/ganxi-keygen-build/
+          gradle -p /tmp/ganxi-keygen-build assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Keygen APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ganxigouzhuang-keygen-apk
+          path: /tmp/ganxi-keygen-build/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
