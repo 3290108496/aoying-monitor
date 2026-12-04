@@ -374,6 +374,12 @@ class BinancePriceWsClient(
         )
     }
 
+    data class FundingRateInfo(
+        val symbol: String,
+        val rate: Double,
+        val nextFundingTimeMs: Long
+    )
+
     companion object {
         private val WS_URLS = listOf(
             "wss://fstream.binance.com/market/ws/!miniTicker@arr",
@@ -484,12 +490,6 @@ class BinancePriceWsClient(
             }.getOrNull()
         }
 
-        data class FundingRateInfo(
-            val symbol: String,
-            val rate: Double,
-            val nextFundingTimeMs: Long
-        )
-
         private fun fetchSingleBinanceFundingSync(symbol: String): FundingRateInfo? {
             val url = "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=$symbol"
             val req = Request.Builder().url(url).get().build()
@@ -498,7 +498,7 @@ class BinancePriceWsClient(
                     if (!resp.isSuccessful) return null
                     val o = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
                     val rate = o.get("lastFundingRate")?.asString?.toDoubleOrNull() ?: return null
-                    val nextTime = o.get("nextFundingTime")?.asLong ?: 0L
+                    val nextTime = o.get("nextFundingTime")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
                     FundingRateInfo(symbol, rate, nextTime)
                 }
             }.getOrNull()
