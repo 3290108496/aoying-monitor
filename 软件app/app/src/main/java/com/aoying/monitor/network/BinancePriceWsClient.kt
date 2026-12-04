@@ -484,6 +484,49 @@ class BinancePriceWsClient(
             }.getOrNull()
         }
 
+        data class FundingRateInfo(
+            val symbol: String,
+            val rate: Double,
+            val nextFundingTimeMs: Long
+        )
+
+        private fun fetchSingleBinanceFundingSync(symbol: String): FundingRateInfo? {
+            val url = "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=$symbol"
+            val req = Request.Builder().url(url).get().build()
+            return runCatching {
+                restClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return null
+                    val o = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
+                    val rate = o.get("lastFundingRate")?.asString?.toDoubleOrNull() ?: return null
+                    val nextTime = o.get("nextFundingTime")?.asLong ?: 0L
+                    FundingRateInfo(symbol, rate, nextTime)
+                }
+            }.getOrNull()
+        }
+
+        private fun fetchSingleOkxFundingSync(symbol: String): FundingRateInfo? {
+            val base = FormatUtils.extractBaseAsset(symbol)
+            val url = "https://www.okx.com/api/v5/public/funding-rate?instId=${base}-USDT-SWAP"
+            val req = Request.Builder().url(url).get().build()
+            return runCatching {
+                restClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return null
+                    val data = JsonParser.parseString(resp.body?.string().orEmpty())
+                        .asJsonObject.getAsJsonArray("data") ?: return null
+                    if (data.size() == 0) return null
+                    val o = data[0].asJsonObject
+                    val rate = o.get("fundingRate")?.asString?.toDoubleOrNull() ?: return null
+                    val nextTime = o.get("nextFundingTime")?.asString?.toLongOrNull() ?: 0L
+                    FundingRateInfo(symbol, rate, nextTime)
+                }
+            }.getOrNull()
+        }
+
+        suspend fun fetchFundingRateRest(symbol: String): FundingRateInfo? = withContext(Dispatchers.IO) {
+            val clean = FormatUtils.normalizeSymbol(symbol)
+            fetchSingleBinanceFundingSync(clean) ?: fetchSingleOkxFundingSync(clean)
+        }
+
         suspend fun fetchSingleSymbolRest(symbol: String): TickerSnapshot? = withContext(Dispatchers.IO) {
             val clean = FormatUtils.normalizeSymbol(symbol)
             fetchSingleBinanceSync(clean) ?: fetchSingleOkxSync(clean)

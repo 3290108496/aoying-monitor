@@ -79,6 +79,10 @@ class MainActivity : AppCompatActivity() {
     private var sanheLoaded = false
     private var sanheTextZoom = 78
 
+    // Live funding rate badge state on 看盘 Legend K线
+    private var currentFundingInfo: BinancePriceWsClient.FundingRateInfo? = null
+    private var fundingFetchJob: Job? = null
+
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -396,13 +400,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncSymbolFromWebUrl(url: String?) {
         if (url.isNullOrBlank()) return
-        binding.tvCgUrl.text = url.removePrefix("https://").removePrefix("www.")
         val detected = FormatUtils.extractSymbolFromCoinGlassUrl(url)
         if (detected != null && detected != currentSymbol) {
             currentSymbol = detected
             repo.addQuickCoin(detected)
             renderCoinChips()
             updateChartHeaderOverlay()
+            refreshFundingRateForCurrentSymbol()
         }
     }
 
@@ -412,6 +416,7 @@ class MainActivity : AppCompatActivity() {
         return when (mode) {
             "heatmap" -> "https://www.coinglass.com/zh/pro/futures/LiquidationHeatMap?coin=$base&symbol=Binance_$cleanSym"
             "overview" -> "https://www.coinglass.com/zh/currencies/$base"
+            "funding" -> "https://www.coinglass.com/zh/FundingRate"
             else -> "https://legend.coinglass.com/zh?symbol=BINANCE:$cleanSym"
         }
     }
@@ -421,11 +426,14 @@ class MainActivity : AppCompatActivity() {
         currentCgMode = mode
         repo.addQuickCoin(currentSymbol)
         val url = buildCoinGlassUrl(currentSymbol, currentCgMode)
-        binding.tvCgUrl.text = url.removePrefix("https://").removePrefix("www.")
         binding.coinGlassWebView.loadUrl(url)
         renderCoinChips()
         updateModeButtons()
         updateChartHeaderOverlay()
+        renderFundingRateBadge()
+        if (currentCgMode == "tv") {
+            refreshFundingRateForCurrentSymbol()
+        }
     }
 
     private fun jumpToCoinGlass(symbol: String, mode: String = "tv") {
@@ -460,17 +468,119 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupChartControls() {
-        binding.btnQuickAlert.setOnClickListener {
-            showAlertEditorDialog(editAlert = null, defaultSymbol = currentSymbol)
-        }
-        binding.btnCgRefresh.setOnClickListener {
-            binding.coinGlassWebView.reload()
-        }
         binding.btnModeTv.setOnClickListener { loadCoinGlassPage(currentSymbol, "tv") }
         binding.btnModeHeatmap.setOnClickListener { loadCoinGlassPage(currentSymbol, "heatmap") }
         binding.btnModeOverview.setOnClickListener { loadCoinGlassPage(currentSymbol, "overview") }
+        setupFundingRateBadge()
         renderCoinChips()
         updateModeButtons()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupFundingRateBadge() {
+        val prefs = getSharedPreferences("aoying_ui_prefs", MODE_PRIVATE)
+        val badge = binding.tvFundingRateBadge
+        badge.translationX = prefs.getFloat("funding_badge_tx", 0f)
+        badge.translationY = prefs.getFloat("funding_badge_ty", 0f)
+
+        var downRawX = 0f
+        var downRawY = 0f
+        var startTx = 0f
+        var startTy = 0f
+        var moved = false
+        var downAt = 0L
+
+        badge.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startTx = v.translationX
+                    startTy = v.translationY
+                    moved = false
+                    downAt = System.currentTimeMillis()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (abs(dx) > 10f || abs(dy) > 10f) moved = true
+                    if (moved) {
+                        v.translationX = (startTx + dx).coerceIn(-600f, 360f)
+                        v.translationY = (startTy + dy).coerceIn(-260f, 800f)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        prefs.edit()
+                            .putFloat("funding_badge_tx", v.translationX)
+                            .putFloat("funding_badge_ty", v.translationY)
+                            .apply()
+                    } else {
+                        val heldMs = System.currentTimeMillis() - downAt
+                        if (heldMs >= 500L) {
+                            v.translationX = 0f
+                            v.translationY = 0f
+                            prefs.edit()
+                                .putFloat("funding_badge_tx", 0f)
+                                .putFloat("funding_badge_ty", 0f)
+                                .apply()
+                            refreshFundingRateForCurrentSymbol()
+                            Toast.makeText(this, "已刷新资费并复位位置", Toast.LENGTH_SHORT).show()
+                        } else {
+                            loadCoinGlassPage(currentSymbol, "funding")
+                            Toast.makeText(this, "已打开全网资金费率（点上方「Legend K线」返回）", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun refreshFundingRateForCurrentSymbol() {
+        val targetSym = currentSymbol
+        fundingFetchJob?.cancel()
+        if (currentFundingInfo?.symbol != targetSym) {
+            currentFundingInfo = null
+            renderFundingRateBadge()
+        }
+        fundingFetchJob = lifecycleScope.launch {
+            val info = BinancePriceWsClient.fetchFundingRateRest(targetSym)
+            if (currentSymbol == targetSym && info != null) {
+                currentFundingInfo = info
+                renderFundingRateBadge()
+            }
+        }
+    }
+
+    private fun renderFundingRateBadge() {
+        val badge = binding.tvFundingRateBadge
+        if (currentCgMode != "tv") {
+            badge.visibility = View.GONE
+            return
+        }
+        badge.visibility = View.VISIBLE
+        val info = currentFundingInfo
+        if (info == null || !info.symbol.equals(currentSymbol, ignoreCase = true)) {
+            badge.text = "资费 --"
+            badge.setTextColor(Color.parseColor("#8A9BB5"))
+            return
+        }
+        val pct = info.rate * 100.0
+        val sign = if (pct >= 0.0) "+" else ""
+        val rateStr = String.format(Locale.US, "%s%.4f%%", sign, pct)
+        val remainSec = ((info.nextFundingTimeMs - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+        val countdown = if (info.nextFundingTimeMs > 0L) {
+            val h = remainSec / 3600L
+            val m = (remainSec % 3600L) / 60L
+            val s = remainSec % 60L
+            String.format(Locale.US, "\n%02d:%02d:%02d", h, m, s)
+        } else ""
+        badge.text = "资费 $rateStr$countdown"
+        badge.setTextColor(Color.parseColor(if (pct >= 0.0) "#0ECB81" else "#F6465D"))
     }
 
     private fun renderCoinChips() {
@@ -590,18 +700,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.tvLivePrice.text = "--"
             binding.tvLiveChg.text = ""
-        }
-
-        val matchingPositions = repo.positions.value.filter { it.symbol.equals(currentSymbol, ignoreCase = true) }
-        if (matchingPositions.isNotEmpty()) {
-            val p = matchingPositions.first()
-            val dir = if (p.positionSide.equals("SHORT", true)) "持空" else "持多"
-            val sign = if (p.unrealizedProfit >= 0) "+" else ""
-            binding.tvTraderOverlay.text =
-                "🦅 ${p.traderName} $dir ${FormatUtils.formatNum(p.positionAmount, 4)} @ ${FormatUtils.formatPrice(p.entryPrice)} (${p.leverage}x) | 浮盈 $sign${FormatUtils.formatNum(p.unrealizedProfit, 1)} U"
-        } else {
-            val activeTraders = repo.traders.value.count { it.enabled }
-            binding.tvTraderOverlay.text = "🦅 监控中（${activeTraders}位博主）· 长按上方币种可删除"
         }
 
         val symAlerts = repo.alerts.value.filter { it.symbol.equals(currentSymbol, true) && it.enabled }
@@ -1180,6 +1278,21 @@ class MainActivity : AppCompatActivity() {
     private fun observeStateFlows() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    var tick = 0
+                    while (true) {
+                        if (activeTabId == R.id.nav_chart && currentCgMode == "tv") {
+                            if (tick % 30 == 0 || currentFundingInfo?.symbol != currentSymbol) {
+                                refreshFundingRateForCurrentSymbol()
+                            } else {
+                                renderFundingRateBadge()
+                            }
+                        }
+                        tick++
+                        delay(1000L)
+                    }
+                }
+
                 launch {
                     VibrationHelper.state.collect { vs ->
                         if (vs.active) {
