@@ -1,9 +1,13 @@
 package com.aoying.monitor.license
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.MediaDrm
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import com.aoying.monitor.BuildConfig
@@ -23,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 object LicenseManager {
@@ -31,6 +36,8 @@ object LicenseManager {
     private const val KEY_LICENSE_CODE = "saved_license_code"
     private const val KEY_LAST_NET_SEC = "last_verified_net_sec"
     private const val CODE_PREFIX = "GX1"
+    private const val BACKUP_FILE_NAME = ".ganxi_license_v1.dat"
+    private val WIDEVINE_UUID = UUID(-0x121074568629b532L, -0x5c37d8232ae2de13L)
 
     // Admin ECDSA P-256 Public Key (X.509 Base64URL, fingerprint #B2B9CAE386C7)
     private const val PUBLIC_KEY_B64 =
@@ -84,16 +91,106 @@ object LicenseManager {
         .readTimeout(4, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * Generates a hardware-stable device ID ("GX-XXXX-XXXX-XX") that remains identical across
+     * uninstall/reinstall and even different APK signing certificates (Widevine DRM ID primary,
+     * ANDROID_ID fallback for devices without Widevine).
+     */
     @SuppressLint("HardwareIds")
     fun getDeviceId(context: Context): String {
         val appCtx = context.applicationContext
-        val androidId = runCatching {
-            Settings.Secure.getString(appCtx.contentResolver, Settings.Secure.ANDROID_ID)
-        }.getOrNull().orEmpty()
-        val seed = "$androidId|${Build.BRAND}|${Build.MODEL}|ganxi_v1"
+        val hwId = readWidevineHardwareId()
+        val stableCore = if (!hwId.isNullOrBlank()) {
+            "wdv:$hwId"
+        } else {
+            val androidId = runCatching {
+                Settings.Secure.getString(appCtx.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull().orEmpty()
+            "aid:$androidId"
+        }
+        val seed = "$stableCore|${Build.BRAND}|${Build.MODEL}|ganxi_v1"
         val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray(Charsets.UTF_8))
         val hex10 = digest.take(5).joinToString("") { "%02X".format(it) }
         return "GX-${hex10.substring(0, 4)}-${hex10.substring(4, 8)}-${hex10.substring(8, 10)}"
+    }
+
+    private fun readWidevineHardwareId(): String? {
+        var drm: MediaDrm? = null
+        return try {
+            drm = MediaDrm(WIDEVINE_UUID)
+            val bytes = drm.getPropertyByteArray(MediaDrm.PROPERTY_DEVICE_UNIQUE_ID)
+            if (bytes.isNotEmpty()) {
+                MessageDigest.getInstance("SHA-256")
+                    .digest(bytes)
+                    .joinToString("") { "%02x".format(it) }
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    drm?.close()
+                } else {
+                    @Suppress("DEPRECATION")
+                    drm?.release()
+                }
+            }
+        }
+    }
+
+    /**
+     * Saves a hidden mirror copy of the signed license code (bound strictly to this deviceId)
+     * in MediaStore.Downloads so uninstall + reinstall restores activation automatically without re-entering.
+     */
+    private fun backupLicenseCodeToDownloads(context: Context, code: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            // Remove any prior copy owned by this app
+            resolver.delete(
+                collection,
+                "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                arrayOf(BACKUP_FILE_NAME)
+            )
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, BACKUP_FILE_NAME)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values) ?: return
+            resolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(code.toByteArray(Charsets.UTF_8))
+            }
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+    }
+
+    private fun restoreLicenseCodeFromDownloads(context: Context): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return runCatching {
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val projection = arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME)
+            resolver.query(
+                collection,
+                projection,
+                "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                arrayOf(BACKUP_FILE_NAME),
+                "${MediaStore.Downloads.DATE_MODIFIED} DESC"
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return null
+                val id = cursor.getLong(0)
+                val uri = android.content.ContentUris.withAppendedId(collection, id)
+                val raw = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                extractLicenseCode(raw)
+            }
+        }.getOrNull()
     }
 
     fun isCurrentlyValid(): Boolean = _state.value is LicenseState.Valid
@@ -178,7 +275,19 @@ object LicenseManager {
 
             val deviceId = getDeviceId(appCtx)
             val prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            val savedCode = prefs.getString(KEY_LICENSE_CODE, null)
+            var savedCode = prefs.getString(KEY_LICENSE_CODE, null)
+
+            // Auto-restore after uninstall/reinstall from device-bound MediaStore backup
+            if (savedCode.isNullOrBlank()) {
+                val restored = restoreLicenseCodeFromDownloads(appCtx)
+                if (!restored.isNullOrBlank()) {
+                    val checkParsed = parseAndVerifyLocal(restored)
+                    if (checkParsed != null && checkParsed.deviceId.equals(deviceId, ignoreCase = true)) {
+                        savedCode = checkParsed.code
+                        prefs.edit().putString(KEY_LICENSE_CODE, savedCode).apply()
+                    }
+                }
+            }
 
             if (savedCode.isNullOrBlank()) {
                 val st = LicenseState.Unactivated(deviceId)
@@ -271,6 +380,7 @@ object LicenseManager {
             .putString(KEY_LICENSE_CODE, parsed.code)
             .putLong(KEY_LAST_NET_SEC, authoritativeNow)
             .apply()
+        backupLicenseCodeToDownloads(appCtx, parsed.code)
 
         val valid = LicenseState.Valid(
             deviceId = deviceId,

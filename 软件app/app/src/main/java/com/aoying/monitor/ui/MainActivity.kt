@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -140,6 +141,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        runCatching { binding.coinGlassWebView.onResume() }
+        runCatching { binding.sanheWebView.onResume() }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -197,6 +204,7 @@ class MainActivity : AppCompatActivity() {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(wv, true)
         }
+        wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -233,6 +241,7 @@ class MainActivity : AppCompatActivity() {
                 syncSymbolFromWebUrl(url)
                 if (url != null && url.contains("legend.coinglass.com/zh/chart")) {
                     legendChartReady = true
+                    injectWebGlAutoRecovery(view)
                     val target = pendingLegendSymbol
                     pendingLegendSymbol = null
                     if (currentCgMode == "tv" && !target.isNullOrBlank()) {
@@ -242,7 +251,52 @@ class MainActivity : AppCompatActivity() {
                     legendChartReady = false
                 }
             }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                legendChartReady = false
+                pendingLegendSymbol = currentSymbol
+                binding.coinGlassWebView.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        loadCoinGlassPage(currentSymbol, currentCgMode)
+                    }
+                }, 400L)
+                return true
+            }
         }
+    }
+
+    private fun injectWebGlAutoRecovery(wv: WebView?) {
+        val js = """
+            (function() {
+              if (window.__gxWebGlGuard) return;
+              window.__gxWebGlGuard = true;
+              var reloadTimer = null;
+              function scheduleRecover() {
+                if (reloadTimer) return;
+                reloadTimer = setTimeout(function() {
+                  reloadTimer = null;
+                  var now = Date.now();
+                  var last = parseInt(sessionStorage.getItem('__gx_gl_reload') || '0', 10);
+                  if (now - last > 8000) {
+                    sessionStorage.setItem('__gx_gl_reload', String(now));
+                    window.location.reload();
+                  }
+                }, 2200);
+              }
+              window.addEventListener('webglcontextlost', function() { scheduleRecover(); }, true);
+              window.addEventListener('webglcontextrestored', function() {
+                if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
+              }, true);
+              setInterval(function() {
+                if (document.visibilityState !== 'visible') return;
+                var txt = document.body ? (document.body.innerText || '') : '';
+                if (txt.indexOf('GPU 上下文丢失') >= 0 || txt.indexOf('GPU context lost') >= 0) {
+                  scheduleRecover();
+                }
+              }, 3000);
+            })();
+        """.trimIndent()
+        wv?.evaluateJavascript(js, null)
     }
 
     /**
