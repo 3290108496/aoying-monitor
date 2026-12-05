@@ -14,6 +14,7 @@ import com.aoying.monitor.model.TickerSnapshot
 import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderNotifyMode
 import com.aoying.monitor.model.TraderOrderItem
+import com.aoying.monitor.model.TraderPnlOrderRecord
 import com.aoying.monitor.model.TraderPosition
 import com.aoying.monitor.model.TraderSyncState
 import com.google.gson.Gson
@@ -40,6 +41,16 @@ class AppRepository private constructor(context: Context) {
 
     private val _recentOrders = MutableStateFlow(loadRecentOrders())
     val recentOrders: StateFlow<List<TraderOrderItem>> = _recentOrders.asStateFlow()
+
+    // Persistent PnL order ledger (never expires after 48h unless user clears/deletes)
+    private val _pnlOrders = MutableStateFlow(loadPnlOrders())
+    val pnlOrders: StateFlow<List<TraderPnlOrderRecord>> = _pnlOrders.asStateFlow()
+
+    private val _deletedPnlGroups = MutableStateFlow(loadDeletedPnlGroups())
+    val deletedPnlGroups: StateFlow<Set<String>> = _deletedPnlGroups.asStateFlow()
+
+    private val traderClearTsMap: MutableMap<String, Long> = loadTraderClearTs().toMutableMap()
+    private val pnlLock = Any()
 
     private val _positions = MutableStateFlow<List<TraderPosition>>(emptyList())
     val positions: StateFlow<List<TraderPosition>> = _positions.asStateFlow()
@@ -130,12 +141,65 @@ class AppRepository private constructor(context: Context) {
     }
 
     fun mergeRecentOrders(portfolioId: String, newItems: List<TraderOrderItem>) {
-        val others = _recentOrders.value.filterNot { it.portfolioId == portfolioId }
-        val merged = (newItems + others)
+        val cutoff48h = System.currentTimeMillis() - 48L * 60 * 60 * 1000
+        val others = _recentOrders.value.filter { it.portfolioId != portfolioId && it.orderTime >= cutoff48h }
+        val fresh = newItems.filter { it.orderTime >= cutoff48h }
+        val merged = (fresh + others)
             .sortedByDescending { it.orderTime }
             .take(MAX_RECENT_ORDERS)
         _recentOrders.value = merged
         prefs.edit().putString(KEY_ORDERS, gson.toJson(merged)).apply()
+    }
+
+    fun mergePnlOrders(portfolioId: String, incoming: List<TraderPnlOrderRecord>, ignoreClearThreshold: Boolean = false) {
+        if (incoming.isEmpty()) return
+        synchronized(pnlLock) {
+            val clearedAt = if (ignoreClearThreshold) 0L else (traderClearTsMap[portfolioId] ?: 0L)
+            val existing = _pnlOrders.value
+            val byKey = LinkedHashMap<String, TraderPnlOrderRecord>(existing.size + incoming.size)
+            for (rec in existing) {
+                byKey[rec.key] = rec
+            }
+            for (rec in incoming) {
+                if (clearedAt > 0L && rec.orderTime <= clearedAt) continue
+                byKey[rec.key] = rec
+            }
+            val merged = byKey.values
+                .sortedByDescending { it.orderTime }
+                .take(MAX_PNL_ORDERS)
+            _pnlOrders.value = merged
+            prefs.edit().putString(KEY_PNL_ORDERS, gson.toJson(merged)).apply()
+        }
+    }
+
+    fun deletePnlGroup(groupKey: String) {
+        synchronized(pnlLock) {
+            val next = _deletedPnlGroups.value + groupKey
+            _deletedPnlGroups.value = next
+            prefs.edit().putString(KEY_DELETED_PNL_GROUPS, gson.toJson(next.toList())).apply()
+        }
+    }
+
+    fun clearTraderPnl(portfolioId: String) {
+        synchronized(pnlLock) {
+            val now = System.currentTimeMillis()
+            traderClearTsMap[portfolioId] = now
+            prefs.edit().putString(KEY_TRADER_CLEAR_TS, gson.toJson(traderClearTsMap)).apply()
+            val remaining = _pnlOrders.value.filterNot { it.portfolioId == portfolioId }
+            _pnlOrders.value = remaining
+            prefs.edit().putString(KEY_PNL_ORDERS, gson.toJson(remaining)).apply()
+        }
+    }
+
+    fun resetTraderPnlExclusionsForRefetch(portfolioId: String) {
+        synchronized(pnlLock) {
+            traderClearTsMap.remove(portfolioId)
+            prefs.edit().putString(KEY_TRADER_CLEAR_TS, gson.toJson(traderClearTsMap)).apply()
+            val prefix = "$portfolioId|"
+            val nextDeleted = _deletedPnlGroups.value.filterNot { it.startsWith(prefix) }.toSet()
+            _deletedPnlGroups.value = nextDeleted
+            prefs.edit().putString(KEY_DELETED_PNL_GROUPS, gson.toJson(nextDeleted.toList())).apply()
+        }
     }
 
     fun updatePositionsForTrader(portfolioId: String, list: List<TraderPosition>) {
@@ -338,8 +402,32 @@ class AppRepository private constructor(context: Context) {
     private fun loadRecentOrders(): List<TraderOrderItem> {
         val raw = prefs.getString(KEY_ORDERS, null) ?: return emptyList()
         val type = object : TypeToken<List<TraderOrderItem>>() {}.type
-        return runCatching { gson.fromJson<List<TraderOrderItem>>(raw, type) ?: emptyList() }
+        val cutoff48h = System.currentTimeMillis() - 48L * 60 * 60 * 1000
+        return runCatching {
+            (gson.fromJson<List<TraderOrderItem>>(raw, type) ?: emptyList())
+                .filter { it.orderTime >= cutoff48h }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun loadPnlOrders(): List<TraderPnlOrderRecord> {
+        val raw = prefs.getString(KEY_PNL_ORDERS, null) ?: return emptyList()
+        val type = object : TypeToken<List<TraderPnlOrderRecord>>() {}.type
+        return runCatching { gson.fromJson<List<TraderPnlOrderRecord>>(raw, type) ?: emptyList() }
             .getOrDefault(emptyList())
+    }
+
+    private fun loadDeletedPnlGroups(): Set<String> {
+        val raw = prefs.getString(KEY_DELETED_PNL_GROUPS, null) ?: return emptySet()
+        val type = object : TypeToken<List<String>>() {}.type
+        return runCatching { (gson.fromJson<List<String>>(raw, type) ?: emptyList()).toSet() }
+            .getOrDefault(emptySet())
+    }
+
+    private fun loadTraderClearTs(): Map<String, Long> {
+        val raw = prefs.getString(KEY_TRADER_CLEAR_TS, null) ?: return emptyMap()
+        val type = object : TypeToken<Map<String, Long>>() {}.type
+        return runCatching { gson.fromJson<Map<String, Long>>(raw, type) ?: emptyMap() }
+            .getOrDefault(emptyMap())
     }
 
     private fun loadMessages(): List<LocalMessage> {
@@ -360,10 +448,14 @@ class AppRepository private constructor(context: Context) {
         private const val KEY_TRADERS = "traders"
         private const val KEY_SYNC_STATES = "sync_states"
         private const val KEY_ORDERS = "recent_orders"
+        private const val KEY_PNL_ORDERS = "trader_pnl_orders_v1"
+        private const val KEY_DELETED_PNL_GROUPS = "trader_deleted_pnl_groups_v1"
+        private const val KEY_TRADER_CLEAR_TS = "trader_pnl_clear_ts_v1"
         private const val KEY_MESSAGES = "local_messages"
         private const val KEY_QUICK_COINS = "quick_coins"
         private const val MAX_MESSAGES = 200
-        private const val MAX_RECENT_ORDERS = 30
+        private const val MAX_RECENT_ORDERS = 80
+        private const val MAX_PNL_ORDERS = 1000
 
         val DEFAULT_QUICK_COINS = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "PEPEUSDT")
 

@@ -41,9 +41,11 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.aoying.monitor.R
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
+import com.aoying.monitor.data.TraderPnlCalculator
 import com.aoying.monitor.databinding.ActivityMainBinding
 import com.aoying.monitor.databinding.DialogAddAlertBinding
 import com.aoying.monitor.databinding.DialogAddTraderBinding
+import com.aoying.monitor.databinding.DialogTraderPnlBinding
 import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.model.AlertCondition
 import com.aoying.monitor.model.AlertExchange
@@ -51,7 +53,9 @@ import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.RepeatMode
+import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderNotifyMode
+import com.aoying.monitor.network.BinanceCopyTradeEngine
 import com.aoying.monitor.network.BinancePriceWsClient
 import com.aoying.monitor.service.AlertNotifier
 import com.aoying.monitor.service.MonitorForegroundService
@@ -1275,15 +1279,23 @@ class MainActivity : AppCompatActivity() {
         val positions = repo.positions.value
 
         for (trader in repo.traders.value) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 setBackgroundResource(R.drawable.bg_card)
                 setPadding((12 * dp).toInt(), (9 * dp).toInt(), (10 * dp).toInt(), (9 * dp).toInt())
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = (8 * dp).toInt() }
+            }
+
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
             }
 
             val infoCol = LinearLayout(this).apply {
@@ -1294,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
             val nameTv = TextView(this).apply {
                 text = "${trader.name}  #${trader.id.takeLast(4)}"
                 setTextColor(Color.parseColor("#E6EDF7"))
-                textSize = 13f
+                textSize = 13.5f
             }
 
             val tPos = positions.filter { it.portfolioId == trader.id }
@@ -1330,11 +1342,154 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            row.addView(infoCol)
-            row.addView(sw)
-            row.addView(delBtn)
-            container.addView(row)
+            topRow.addView(infoCol)
+            topRow.addView(sw)
+            topRow.addView(delBtn)
+
+            val actionRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (6 * dp).toInt() }
+            }
+
+            val pnlBtn = TextView(this).apply {
+                text = "📊 盈亏情况"
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.bg_chip_active)
+                setTextColor(Color.parseColor("#F0B90B"))
+                setPadding((11 * dp).toInt(), (5 * dp).toInt(), (11 * dp).toInt(), (5 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                setOnClickListener { showTraderPnlDialog(trader) }
+            }
+
+            val homeBtn = TextView(this).apply {
+                text = "🔗 币安主页↗"
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.bg_chip)
+                setTextColor(Color.parseColor("#93C5FD"))
+                setPadding((11 * dp).toInt(), (5 * dp).toInt(), (11 * dp).toInt(), (5 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = (8 * dp).toInt() }
+                setOnClickListener { openTraderHomepage(trader) }
+            }
+
+            actionRow.addView(pnlBtn)
+            actionRow.addView(homeBtn)
+
+            card.addView(topRow)
+            card.addView(actionRow)
+            container.addView(card)
         }
+    }
+
+    private fun openTraderHomepage(trader: TraderConfig) {
+        val intent = Intent(this, BinanceLoginActivity::class.java).apply {
+            putExtra(BinanceLoginActivity.EXTRA_PORTFOLIO_ID, trader.id)
+            putExtra(BinanceLoginActivity.EXTRA_TRADER_NAME, trader.name)
+        }
+        startActivity(intent)
+    }
+
+    private fun showTraderPnlDialog(trader: TraderConfig) {
+        val pb = DialogTraderPnlBinding.inflate(layoutInflater)
+        lateinit var dialog: AlertDialog
+
+        val adapter = TraderPnlCycleAdapter(
+            onDeleteCycle = { cycle ->
+                AlertDialog.Builder(this)
+                    .setTitle("删除该单盈亏")
+                    .setMessage("确认删除 ${cycle.symbol}（${if (cycle.direction == "SHORT") "做空" else "做多"}）的盈亏记录？\n（如误删可点上方「重拉48h」恢复）")
+                    .setPositiveButton("删除") { _, _ ->
+                        repo.deletePnlGroup(cycle.groupKey)
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            },
+            onOpenChart = { sym ->
+                dialog.dismiss()
+                jumpToCoinGlass(sym, "tv")
+            }
+        )
+        pb.rvPnlCycles.layoutManager = LinearLayoutManager(this)
+        pb.rvPnlCycles.adapter = adapter
+
+        fun renderSummary() {
+            val summary = TraderPnlCalculator.calculate(
+                portfolioId = trader.id,
+                allOrders = repo.pnlOrders.value,
+                deletedGroupKeys = repo.deletedPnlGroups.value,
+                tickers = repo.tickers.value
+            )
+            val tSign = if (summary.totalPnl >= 0.0) "+" else ""
+            pb.tvPnlTotalBig.text = "$tSign${FormatUtils.formatNum(summary.totalPnl, 2)} USDT"
+            pb.tvPnlTotalBig.setTextColor(Color.parseColor(if (summary.totalPnl >= 0.0) "#0ECB81" else "#F6465D"))
+
+            val rSign = if (summary.totalRealizedPnl >= 0.0) "+" else ""
+            val uSign = if (summary.totalUnrealizedPnl >= 0.0) "+" else ""
+            pb.tvPnlBreakdown.text =
+                "已实现 $rSign${FormatUtils.formatNum(summary.totalRealizedPnl, 2)} U  |  未平浮盈 $uSign${FormatUtils.formatNum(summary.totalUnrealizedPnl, 2)} U"
+            pb.tvPnlCounts.text = "持仓 ${summary.openCycleCount} · 完结 ${summary.closedCycleCount}"
+
+            adapter.submit(summary.cycles)
+            pb.tvPnlEmpty.visibility = if (summary.cycles.isEmpty()) View.VISIBLE else View.GONE
+        }
+
+        pb.btnPnlRefetch48h.setOnClickListener {
+            pb.btnPnlRefetch48h.isEnabled = false
+            pb.btnPnlRefetch48h.text = "正在拉取近48h..."
+            lifecycleScope.launch {
+                val engine = BinanceCopyTradeEngine(this@MainActivity, repo, lifecycleScope)
+                val res = engine.refetchTrader48hForPnl(trader)
+                pb.btnPnlRefetch48h.isEnabled = true
+                pb.btnPnlRefetch48h.text = "🔄 重拉48h（恢复误删）"
+                res.onSuccess { count ->
+                    renderSummary()
+                    Toast.makeText(this@MainActivity, "✅ 已重新拉取近48h共 $count 条开平单", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@MainActivity, "拉取失败：${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        pb.btnPnlClearAll.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("一键清除全部盈亏")
+                .setMessage("确认清空 ${trader.name} 当前的全部盈亏记录？\n后续新开的/新平的单子会重新开始累计（如误删可点「重拉48h」找回近48小时记录）。")
+                .setPositiveButton("确认清除") { _, _ ->
+                    repo.clearTraderPnl(trader.id)
+                    renderSummary()
+                    Toast.makeText(this, "已清除 ${trader.name} 全部盈亏记录", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+
+        renderSummary()
+
+        val liveJob = lifecycleScope.launch {
+            launch { repo.pnlOrders.collect { renderSummary() } }
+            launch { repo.deletedPnlGroups.collect { renderSummary() } }
+            launch { repo.tickers.collect { renderSummary() } }
+        }
+
+        dialog = AlertDialog.Builder(this)
+            .setTitle("📊 ${trader.name} · 实时盈亏台账")
+            .setView(pb.root)
+            .setPositiveButton("关闭", null)
+            .create()
+
+        dialog.setOnDismissListener { liveJob.cancel() }
+        dialog.show()
     }
 
     private fun setupMessagesTab() {

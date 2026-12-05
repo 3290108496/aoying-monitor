@@ -24,8 +24,18 @@ class BinanceLoginActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         val repo = AppRepository.getInstance(this)
-        val firstId = repo.traders.value.firstOrNull()?.id ?: AppRepository.DEFAULT_TRADER.id
-        val targetUrl = "https://www.binance.com/zh-CN/copy-trading/lead-details/$firstId"
+        val extraPortfolioId = intent.getStringExtra(EXTRA_PORTFOLIO_ID)?.trim().orEmpty()
+        val extraTraderName = intent.getStringExtra(EXTRA_TRADER_NAME)?.trim().orEmpty()
+        val portfolioId = extraPortfolioId.ifEmpty {
+            repo.traders.value.firstOrNull()?.id ?: AppRepository.DEFAULT_TRADER.id
+        }
+        val targetUrl = "https://www.binance.com/zh-CN/copy-trading/lead-details/$portfolioId"
+
+        if (extraPortfolioId.isNotEmpty()) {
+            val displayName = extraTraderName.ifEmpty { "博主 #${portfolioId.takeLast(4)}" }
+            binding.tvBinanceLoginTitle.text = "🦅 $displayName · 币安主页"
+            binding.btnDoneSync.text = "返回并同步"
+        }
 
         val webView = binding.binanceLoginWebView
         CookieManager.getInstance().apply {
@@ -63,5 +73,10 @@ class BinanceLoginActivity : AppCompatActivity() {
         CookieManager.getInstance().flush()
         binding.binanceLoginWebView.destroy()
         super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_PORTFOLIO_ID = "extra_portfolio_id"
+        const val EXTRA_TRADER_NAME = "extra_trader_name"
     }
 }

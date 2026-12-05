@@ -9,12 +9,15 @@ import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.databinding.ItemAlertBinding
 import com.aoying.monitor.databinding.ItemMessageBinding
 import com.aoying.monitor.databinding.ItemOrderBinding
+import com.aoying.monitor.databinding.ItemPnlCycleBinding
 import com.aoying.monitor.model.AlertCondition
 import com.aoying.monitor.model.AlertExchange
 import com.aoying.monitor.model.LocalMessage
+import com.aoying.monitor.model.PnlCycleStatus
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.TickerSnapshot
 import com.aoying.monitor.model.TraderOrderItem
+import com.aoying.monitor.model.TraderPnlCycle
 
 class PriceAlertAdapter(
     private val onToggle: (PriceAlert, Boolean) -> Unit,
@@ -221,4 +224,89 @@ class LocalMessageAdapter(
     override fun getItemCount(): Int = items.size
 
     class VH(val binding: ItemMessageBinding) : RecyclerView.ViewHolder(binding.root)
+}
+
+class TraderPnlCycleAdapter(
+    private val onDeleteCycle: (TraderPnlCycle) -> Unit,
+    private val onOpenChart: (String) -> Unit
+) : RecyclerView.Adapter<TraderPnlCycleAdapter.VH>() {
+
+    private var items: List<TraderPnlCycle> = emptyList()
+
+    fun submit(list: List<TraderPnlCycle>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val binding = ItemPnlCycleBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(binding)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        val b = holder.binding
+
+        val isShort = item.direction == "SHORT"
+        b.tvCycleDir.text = if (isShort) "做空" else "做多"
+        b.tvCycleDir.setTextColor(Color.parseColor(if (isShort) "#F6465D" else "#0ECB81"))
+        b.tvCycleSymbol.text = item.symbol
+        b.tvCycleSymbol.setOnClickListener { onOpenChart(item.symbol) }
+
+        val (statusText, statusColor) = when (item.status) {
+            PnlCycleStatus.OPEN_ONLY -> "🟡 持仓中" to "#F0B90B"
+            PnlCycleStatus.PARTIAL_CLOSED -> "🟡 部分平仓" to "#F59E0B"
+            PnlCycleStatus.FULLY_CLOSED -> "✅ 已完全平仓" to "#0ECB81"
+            PnlCycleStatus.LEGACY_CLOSE -> "🔵 历史老仓平单" to "#60A5FA"
+        }
+        b.tvCycleStatus.text = statusText
+        b.tvCycleStatus.setTextColor(Color.parseColor(statusColor))
+
+        val totalSign = if (item.totalPnl >= 0.0) "+" else ""
+        b.tvCyclePnlTotal.text = "$totalSign${FormatUtils.formatNum(item.totalPnl, 2)} USDT"
+        b.tvCyclePnlTotal.setTextColor(Color.parseColor(if (item.totalPnl >= 0.0) "#0ECB81" else "#F6465D"))
+
+        val stillOpen = item.status == PnlCycleStatus.OPEN_ONLY || item.status == PnlCycleStatus.PARTIAL_CLOSED
+        if (stillOpen && item.livePrice != null) {
+            b.tvCycleLivePrice.text = "现价 ${FormatUtils.formatPrice(item.livePrice)}"
+            b.tvCycleLivePrice.visibility = View.VISIBLE
+        } else {
+            b.tvCycleLivePrice.visibility = View.GONE
+        }
+
+        val rSign = if (item.realizedPnl >= 0.0) "+" else ""
+        val uSign = if (item.unrealizedPnl >= 0.0) "+" else ""
+        b.tvCyclePnlDetail.text = if (stillOpen) {
+            "已实现 $rSign${FormatUtils.formatNum(item.realizedPnl, 2)} U  |  未平浮盈 $uSign${FormatUtils.formatNum(item.unrealizedPnl, 2)} U"
+        } else {
+            "已实现盈亏 $rSign${FormatUtils.formatNum(item.realizedPnl, 2)} U"
+        }
+
+        b.tvCycleOpenLine.text = if (item.openCount > 0) {
+            "开仓 ${item.openCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgOpenPrice)} · 总量 ${FormatUtils.formatNum(item.openQty, 4)} ${item.baseAsset}"
+        } else {
+            "开仓记录早于拉取窗口（历史老仓）"
+        }
+
+        b.tvCycleCloseLine.text = when (item.status) {
+            PnlCycleStatus.OPEN_ONLY ->
+                "平仓 0 次 · 剩余持仓 ${FormatUtils.formatNum(item.remainingQty, 4)} ${item.baseAsset}"
+            PnlCycleStatus.PARTIAL_CLOSED ->
+                "平仓 ${item.closeCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 已平 ${FormatUtils.formatNum(item.closeQty, 4)} · 剩余 ${FormatUtils.formatNum(item.remainingQty, 4)} ${item.baseAsset}"
+            PnlCycleStatus.FULLY_CLOSED ->
+                "平仓 ${item.closeCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 已平 ${FormatUtils.formatNum(item.closeQty, 4)} ${item.baseAsset}（已平完）"
+            PnlCycleStatus.LEGACY_CLOSE ->
+                "平仓 ${item.closeCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 平仓量 ${FormatUtils.formatNum(item.closeQty, 4)} ${item.baseAsset}"
+        }
+
+        val tStart = FormatUtils.formatTimeFull(item.firstOrderTime)
+        val tEnd = FormatUtils.formatTimeFull(item.lastOrderTime)
+        b.tvCycleTimeLine.text = if (item.firstOrderTime == item.lastOrderTime) "时间：$tEnd" else "区间：$tStart → $tEnd"
+
+        b.btnCycleDelete.setOnClickListener { onDeleteCycle(item) }
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    class VH(val binding: ItemPnlCycleBinding) : RecyclerView.ViewHolder(binding.root)
 }

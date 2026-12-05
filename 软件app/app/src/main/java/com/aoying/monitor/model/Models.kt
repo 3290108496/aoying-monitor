@@ -109,6 +109,53 @@ data class TraderOrderItem(
     val isMerged: Boolean = false
 )
 
+data class TraderPnlOrderRecord(
+    val key: String,
+    val portfolioId: String,
+    val traderName: String,
+    val symbol: String,
+    val baseAsset: String,
+    val direction: String, // "LONG" | "SHORT"
+    val isClose: Boolean,
+    val badge: String,
+    val avgPrice: Double,
+    val executedQty: Double,
+    val notionalUsdt: Double,
+    val realizedPnl: Double,
+    val orderTime: Long
+)
+
+enum class PnlCycleStatus(val label: String) {
+    OPEN_ONLY("持仓中"),
+    PARTIAL_CLOSED("部分平仓"),
+    FULLY_CLOSED("已完全平仓"),
+    LEGACY_CLOSE("历史老仓平单")
+}
+
+data class TraderPnlCycle(
+    val groupKey: String,
+    val portfolioId: String,
+    val symbol: String,
+    val baseAsset: String,
+    val direction: String, // "LONG" | "SHORT"
+    val status: PnlCycleStatus,
+    val openCount: Int,
+    val openQty: Double,
+    val avgOpenPrice: Double,
+    val openNotional: Double,
+    val closeCount: Int,
+    val closeQty: Double,
+    val avgClosePrice: Double,
+    val remainingQty: Double,
+    val realizedPnl: Double,
+    val unrealizedPnl: Double,
+    val livePrice: Double?,
+    val firstOrderTime: Long,
+    val lastOrderTime: Long
+) {
+    val totalPnl: Double get() = realizedPnl + unrealizedPnl
+}
+
 data class TickerSnapshot(
     val symbol: String,
     val price: Double,

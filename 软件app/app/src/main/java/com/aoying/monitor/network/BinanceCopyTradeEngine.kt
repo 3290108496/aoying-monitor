@@ -6,6 +6,7 @@ import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderOrderItem
+import com.aoying.monitor.model.TraderPnlOrderRecord
 import com.aoying.monitor.model.TraderPosition
 import com.aoying.monitor.model.TraderSyncState
 import com.aoying.monitor.service.AlertNotifier
@@ -158,7 +159,8 @@ class BinanceCopyTradeEngine(
 
         try {
             val rawOrders = fetchOrderHistoryWithRetry(trader.id, headers, isFirstBaseline)
-            val recentMapped = rawOrders.take(8).map { raw -> mapRawOrder(trader, raw) }
+            val recentMapped = rawOrders.map { raw -> mapRawOrder(trader, raw) }
+            val pnlMapped = rawOrders.map { raw -> mapRawOrderToPnlRecord(trader, raw) }
             val seenSet = LinkedHashSet<String>()
             if (!isFirstBaseline) seenSet.addAll(prevState.seenKeys)
             var highWater = if (isFirstBaseline) 0L else prevState.highWaterMarkMs
@@ -192,6 +194,7 @@ class BinanceCopyTradeEngine(
                 )
             )
             repo.mergeRecentOrders(trader.id, recentMapped)
+            repo.mergePnlOrders(trader.id, pnlMapped)
 
             // Only fetch positions when needed (baseline / new trade / manual refresh) -> cuts API traffic by 50%!
             if (isFirstBaseline || forceRefreshPositions || newOrders.isNotEmpty() || !lastPositionSnapshots.containsKey(trader.id)) {
@@ -447,14 +450,49 @@ class BinanceCopyTradeEngine(
         )
     }
 
+    suspend fun refetchTrader48hForPnl(trader: TraderConfig): Result<Int> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val (cookieStr, cr00) = readBinanceCookies()
+            val headers = buildHeaders(trader.id, cookieStr, cr00)
+            repo.resetTraderPnlExclusionsForRefetch(trader.id)
+            val rawOrders = fetchOrderHistoryWithRetry(trader.id, headers, isFirstBaseline = true)
+            val recentMapped = rawOrders.map { mapRawOrder(trader, it) }
+            val pnlMapped = rawOrders.map { mapRawOrderToPnlRecord(trader, it) }
+            repo.mergeRecentOrders(trader.id, recentMapped)
+            repo.mergePnlOrders(trader.id, pnlMapped, ignoreClearThreshold = true)
+            pnlMapped.size
+        }
+    }
+
+    private fun mapRawOrderToPnlRecord(trader: TraderConfig, raw: JsonObject): TraderPnlOrderRecord {
+        val item = mapRawOrder(trader, raw)
+        val direction = if (item.actionKey.endsWith("SHORT")) "SHORT" else "LONG"
+        val key = "${trader.id}|${buildFingerprint(raw)}"
+        return TraderPnlOrderRecord(
+            key = key,
+            portfolioId = trader.id,
+            traderName = trader.name,
+            symbol = item.symbol,
+            baseAsset = item.baseAsset,
+            direction = direction,
+            isClose = item.isClose,
+            badge = item.badge,
+            avgPrice = item.avgPrice,
+            executedQty = item.executedQty,
+            notionalUsdt = item.notionalUsdt,
+            realizedPnl = item.totalPnl,
+            orderTime = item.orderTime
+        )
+    }
+
     private fun fetchOrderHistory(
         portfolioId: String,
         headers: Map<String, String>,
         isFirstBaseline: Boolean
     ): List<JsonObject> {
         val now = System.currentTimeMillis()
-        val windowMs = if (isFirstBaseline) 7L * 24 * 60 * 60 * 1000 else 24L * 60 * 60 * 1000
-        val pageSize = if (isFirstBaseline) 10 else 5
+        val windowMs = 48L * 60 * 60 * 1000
+        val pageSize = if (isFirstBaseline) 50 else 40
         val payload = """{"portfolioId":"$portfolioId","startTime":${now - windowMs},"endTime":${now + 60_000},"pageSize":$pageSize}"""
         val reqBuilder = Request.Builder()
             .url(ORDER_HISTORY_URL)
