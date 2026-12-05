@@ -46,6 +46,7 @@ import com.aoying.monitor.databinding.DialogAddAlertBinding
 import com.aoying.monitor.databinding.DialogAddTraderBinding
 import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.model.AlertCondition
+import com.aoying.monitor.model.AlertExchange
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.PriceAlert
@@ -368,8 +369,7 @@ class MainActivity : AppCompatActivity() {
             floatDismissedByExit = false
             binding.floatMenu.visibility = View.GONE
             syncFloatingAndNavVisibility()
-            val modeName = if (activeTabId == R.id.nav_laoda) "沉浸浏览老大" else "沉浸看盘"
-            Toast.makeText(this, "已隐藏底部栏进入$modeName", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已隐藏底部栏进入沉浸看盘", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnFloatExit.setOnClickListener {
@@ -384,37 +384,21 @@ class MainActivity : AppCompatActivity() {
             floatDismissedByExit = false
             syncFloatingAndNavVisibility()
         }
-
-        binding.btnSanheRestoreFloat.setOnClickListener {
-            floatDismissedByExit = false
-            syncFloatingAndNavVisibility()
-        }
     }
 
     private fun syncFloatingAndNavVisibility() {
         val isChart = activeTabId == R.id.nav_chart
-        val isLaoda = activeTabId == R.id.nav_laoda
-        if (!isChart && !isLaoda) {
+        if (!isChart) {
             binding.bottomNav.visibility = View.VISIBLE
             binding.floatContainer.visibility = View.GONE
             binding.floatMenu.visibility = View.GONE
             binding.btnRestoreFloat.visibility = View.GONE
-            binding.btnSanheRestoreFloat.visibility = View.GONE
             return
         }
 
-        if (isLaoda) {
-            binding.floatBall.text = "悬浮\n老大"
-            binding.btnFloatWatch.text = "👑 老大"
-            binding.btnRestoreFloat.visibility = View.GONE
-            binding.btnSanheRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
-        } else {
-            binding.floatBall.text = "悬浮\n看盘"
-            binding.btnFloatWatch.text = "📈 看盘"
-            binding.btnSanheRestoreFloat.visibility = View.GONE
-            binding.btnRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
-        }
-
+        binding.floatBall.text = "悬浮\n看盘"
+        binding.btnFloatWatch.text = "📈 看盘"
+        binding.btnRestoreFloat.visibility = if (floatDismissedByExit) View.VISIBLE else View.GONE
         binding.bottomNav.visibility = if (immersiveNavHidden) View.GONE else View.VISIBLE
         binding.floatContainer.visibility = if (floatDismissedByExit) View.GONE else View.VISIBLE
     }
@@ -442,7 +426,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadCoinGlassPage(symbol: String, mode: String) {
+    private fun loadCoinGlassPage(symbol: String, mode: String, exchange: AlertExchange = AlertExchange.BINANCE) {
         currentSymbol = FormatUtils.normalizeSymbol(symbol)
         currentCgMode = mode
         repo.addQuickCoin(currentSymbol)
@@ -452,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             val onLegendChart = legendChartReady && curUrl.contains("legend.coinglass.com/zh/chart")
             if (onLegendChart) {
                 pendingLegendSymbol = null
-                switchLegendSymbolInPage(currentSymbol)
+                switchLegendSymbolInPage(currentSymbol, exchange)
             } else {
                 legendChartReady = false
                 pendingLegendSymbol = currentSymbol
@@ -474,20 +458,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun switchLegendSymbolInPage(symbol: String) {
+    private fun switchLegendSymbolInPage(symbol: String, exchange: AlertExchange = AlertExchange.BINANCE) {
         val cleanSym = FormatUtils.normalizeSymbol(symbol)
         val base = FormatUtils.extractBaseAsset(cleanSym)
         val safeBase = base.replace(Regex("[^A-Za-z0-9]"), "").uppercase(Locale.US)
         val safeFull = cleanSym.replace(Regex("[^A-Za-z0-9]"), "").uppercase(Locale.US)
         if (safeBase.isEmpty() || safeFull.isEmpty()) return
-        binding.coinGlassWebView.evaluateJavascript(buildLegendSwitchJs(safeBase, safeFull), null)
+        binding.coinGlassWebView.evaluateJavascript(buildLegendSwitchJs(safeBase, safeFull, exchange.legendKey), null)
     }
 
-    private fun buildLegendSwitchJs(safeBase: String, safeFull: String): String {
+    private fun buildLegendSwitchJs(safeBase: String, safeFull: String, exchangeKey: String = "Binance"): String {
+        val safeEx = exchangeKey.replace(Regex("[^A-Za-z0-9]"), "").ifEmpty { "Binance" }
         return """
             (function() {
               var base = "$safeBase";
               var fullSym = "$safeFull";
+              var prefEx = "$safeEx";
               var seq = (window.__aoyingSwitchSeq || 0) + 1;
               window.__aoyingSwitchSeq = seq;
 
@@ -512,6 +498,8 @@ class MainActivity : AppCompatActivity() {
               function findTargetRow(dlg) {
                 var list = dlg.querySelector('[role="list"][aria-label="交易对"]') || dlg;
                 var keys = [
+                  base + ':' + prefEx + ':1:USDT',
+                  '1000' + base + ':' + prefEx + ':1:USDT',
                   base + ':Binance:1:USDT',
                   '1000' + base + ':Binance:1:USDT'
                 ];
@@ -631,9 +619,9 @@ class MainActivity : AppCompatActivity() {
         """.trimIndent()
     }
 
-    private fun jumpToCoinGlass(symbol: String, mode: String = "tv") {
+    private fun jumpToCoinGlass(symbol: String, mode: String = "tv", exchange: AlertExchange = AlertExchange.BINANCE) {
         binding.bottomNav.selectedItemId = R.id.nav_chart
-        loadCoinGlassPage(symbol, mode)
+        loadCoinGlassPage(symbol, mode, exchange)
     }
 
     private fun setupBottomNavigation() {
@@ -647,8 +635,8 @@ class MainActivity : AppCompatActivity() {
             binding.tabLaoda.visibility = if (activeTabId == R.id.nav_laoda) View.VISIBLE else View.GONE
             binding.tabMessages.visibility = if (activeTabId == R.id.nav_messages) View.VISIBLE else View.GONE
 
-            // Entering 看盘 or 老大 tab starts with both bottom nav and floating window visible
-            if (prevTab != activeTabId && (activeTabId == R.id.nav_chart || activeTabId == R.id.nav_laoda)) {
+            // Entering 看盘 tab starts with both bottom nav and floating window visible
+            if (prevTab != activeTabId && activeTabId == R.id.nav_chart) {
                 floatDismissedByExit = false
                 immersiveNavHidden = false
                 binding.floatMenu.visibility = View.GONE
@@ -917,7 +905,7 @@ class MainActivity : AppCompatActivity() {
                     it.copy(enabled = checked, triggered = if (checked) false else it.triggered)
                 }
             },
-            onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
+            onOpenChart = { sym, exchange -> jumpToCoinGlass(sym, "tv", exchange) },
             onEdit = { alert -> showAlertEditorDialog(editAlert = alert, defaultSymbol = alert.symbol) },
             onDelete = { alert -> repo.deleteAlert(alert.id) }
         )
@@ -942,6 +930,15 @@ class MainActivity : AppCompatActivity() {
         val db = DialogAddAlertBinding.inflate(layoutInflater)
         val initialSym = FormatUtils.normalizeSymbol(editAlert?.symbol ?: defaultSymbol)
         db.etAlertSymbol.setText(initialSym)
+
+        val exchangeList = AlertExchange.values()
+        db.spinnerAlertExchange.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            exchangeList.map { it.label }
+        )
+        var selectedExchange = editAlert?.exchange ?: AlertExchange.BINANCE
+        db.spinnerAlertExchange.setSelection(selectedExchange.ordinal)
 
         val condList = AlertCondition.values()
         db.spinnerAlertCond.adapter = ArrayAdapter(
@@ -982,8 +979,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val sym = FormatUtils.normalizeSymbol(raw)
-            val snap = repo.tickers.value[sym]
-            db.tvDialogFeedSource.text = repo.runtimeStatus.value.priceFeedSource
+            val snap = repo.getExchangeTicker(selectedExchange, sym)
+            db.tvDialogFeedSource.text = "${selectedExchange.shortLabel} 永续实时"
 
             if (snap != null) {
                 db.tvDialogLivePrice.text = "${FormatUtils.formatPrice(snap.price)} USDT"
@@ -998,20 +995,21 @@ class MainActivity : AppCompatActivity() {
                     db.etAlertTarget.setText(FormatUtils.formatPrice(snap.price * 1.005).replace(",", ""))
                 }
             } else {
-                db.tvDialogLivePrice.text = "正在拉取 $sym 现价..."
+                db.tvDialogLivePrice.text = "正在拉取 ${selectedExchange.shortLabel} $sym 现价..."
                 db.tvDialogLivePrice.setTextColor(Color.parseColor("#8A9BB5"))
                 db.tvDialogLiveChg.text = ""
 
                 if (allowRemoteFetch) {
                     fetchJob?.cancel()
                     fetchJob = lifecycleScope.launch {
-                        delay(350L)
-                        val fetched = BinancePriceWsClient.fetchSingleSymbolRest(sym)
+                        delay(300L)
+                        val ex = selectedExchange
+                        val fetched = BinancePriceWsClient.fetchSingleExchangeSymbolRest(ex, sym)
                         if (fetched != null) {
-                            repo.updateTickers(mapOf(sym to fetched))
+                            repo.updateExchangeTickers(ex, mapOf(sym to fetched))
                             refreshPriceBanner(allowRemoteFetch = false)
                         } else {
-                            db.tvDialogLivePrice.text = "暂未查到 $sym（请检查币种名或节点）"
+                            db.tvDialogLivePrice.text = "${ex.shortLabel} 暂未查到 $sym（请检查币种名或节点）"
                             db.tvDialogLivePrice.setTextColor(Color.parseColor("#FCA5A5"))
                         }
                     }
@@ -1021,9 +1019,9 @@ class MainActivity : AppCompatActivity() {
 
         fun applyPercent(pct: Double) {
             val sym = FormatUtils.normalizeSymbol(db.etAlertSymbol.text.toString())
-            val cur = repo.getPrice(sym)
+            val cur = repo.getExchangeTicker(selectedExchange, sym)?.price
             if (cur == null) {
-                Toast.makeText(this, "正在拉取 $sym 实时价，请稍候 1 秒再试", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "正在拉取 ${selectedExchange.shortLabel} $sym 实时价，请稍候 1 秒再试", Toast.LENGTH_SHORT).show()
                 refreshPriceBanner(allowRemoteFetch = true)
                 return
             }
@@ -1031,6 +1029,17 @@ class MainActivity : AppCompatActivity() {
             db.tvDialogTargetLabel.text = "目标点位 (USDT)"
             val target = cur * (1.0 + pct / 100.0)
             db.etAlertTarget.setText(FormatUtils.formatPrice(target).replace(",", ""))
+        }
+
+        db.spinnerAlertExchange.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                val chosen = exchangeList[pos]
+                if (chosen != selectedExchange) {
+                    selectedExchange = chosen
+                    refreshPriceBanner(allowRemoteFetch = true)
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         refreshPriceBanner(allowRemoteFetch = true)
@@ -1063,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
         db.btnPctPlus2.setOnClickListener { applyPercent(2.0) }
 
         val dialogLiveJob = lifecycleScope.launch {
-            repo.tickers.collect { refreshPriceBanner(allowRemoteFetch = false) }
+            repo.exchangeTickers.collect { refreshPriceBanner(allowRemoteFetch = false) }
         }
 
         val dialog = AlertDialog.Builder(this)
@@ -1079,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
                 val cond = condList[db.spinnerAlertCond.selectedItemPosition]
                 val repeat = repeatList[db.spinnerRepeatMode.selectedItemPosition]
                 val note = db.etAlertNote.text.toString().trim()
+                val ex = exchangeList[db.spinnerAlertExchange.selectedItemPosition]
 
                 if (editAlert != null) {
                     repo.updateAlert(editAlert.id) {
@@ -1089,10 +1099,11 @@ class MainActivity : AppCompatActivity() {
                             note = note,
                             enabled = true,
                             triggered = false,
-                            repeatMode = repeat
+                            repeatMode = repeat,
+                            exchange = ex
                         )
                     }
-                    Toast.makeText(this, "已更新 $sym 盯盘预警", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已更新 [${ex.shortLabel}] $sym 盯盘预警", Toast.LENGTH_SHORT).show()
                 } else {
                     repo.addAlert(
                         PriceAlert(
@@ -1103,10 +1114,11 @@ class MainActivity : AppCompatActivity() {
                             note = note,
                             enabled = true,
                             triggered = false,
-                            repeatMode = repeat
+                            repeatMode = repeat,
+                            exchange = ex
                         )
                     )
-                    Toast.makeText(this, "已添加 $sym 盯盘预警", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "已添加 [${ex.shortLabel}] $sym 盯盘预警", Toast.LENGTH_SHORT).show()
                 }
 
                 if (!repo.settings.value.monitoringEnabled) {
@@ -1395,6 +1407,16 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "已停止震动与复提醒", Toast.LENGTH_SHORT).show()
         }
 
+        binding.btnToggleMsgSettings.setOnClickListener {
+            val openSettings = binding.msgSettingsPanel.visibility != View.VISIBLE
+            binding.msgSettingsPanel.visibility = if (openSettings) View.VISIBLE else View.GONE
+            binding.msgListPanel.visibility = if (openSettings) View.GONE else View.VISIBLE
+            binding.btnToggleMsgSettings.text = if (openSettings) "← 消息" else "⚙️ 设置"
+            binding.btnToggleMsgSettings.setBackgroundResource(
+                if (openSettings) R.drawable.bg_chip_active else R.drawable.bg_chip
+            )
+        }
+
         binding.btnBatteryOpt.setOnClickListener {
             requestIgnoreBatteryOptimizations()
         }
@@ -1439,19 +1461,59 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("BatteryLife")
     private fun requestIgnoreBatteryOptimizations() {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        if (pm.isIgnoringBatteryOptimizations(packageName)) {
-            Toast.makeText(this, "已在电池优化白名单中，息屏可稳定保活", Toast.LENGTH_SHORT).show()
-            return
+        val brand = "${Build.BRAND} ${Build.MANUFACTURER}".lowercase(Locale.US)
+        val guide = when {
+            brand.contains("vivo") || brand.contains("iqoo") ->
+                "检测到 vivo / iQOO 手机，熄屏稳定盯盘请完成以下 3 步（干洗狗庄 + 梯子软件都要设）：\n\n" +
+                    "1. 设置 → 电池 → 后台耗电管理 → 设为「允许后台高耗电」\n" +
+                    "2. 设置 → 应用与权限 → 权限管理 → 自启动 → 开启\n" +
+                    "3. 多任务后台将「干洗狗庄」与「梯子软件」卡片加锁"
+            brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco") ->
+                "检测到 小米 / Redmi 手机，熄屏稳定盯盘请完成以下 3 步（干洗狗庄 + 梯子软件都要设）：\n\n" +
+                    "1. 应用信息 → 省电策略 → 改为「无限制」\n" +
+                    "2. 应用信息 → 自启动 → 开启\n" +
+                    "3. 多任务后台长按卡片 → 点击锁定"
+            brand.contains("oppo") || brand.contains("oneplus") || brand.contains("realme") ->
+                "检测到 OPPO / 一加 / 真我手机，熄屏稳定盯盘请完成以下 3 步（干洗狗庄 + 梯子软件都要设）：\n\n" +
+                    "1. 应用信息 → 耗电管理 → 允许完全后台行为 + 允许后台运行\n" +
+                    "2. 应用信息 → 自启动 → 开启\n" +
+                    "3. 多任务后台锁定卡片"
+            brand.contains("huawei") || brand.contains("honor") ->
+                "检测到 华为 / 荣耀手机，熄屏稳定盯盘请完成以下 2 步（干洗狗庄 + 梯子软件都要设）：\n\n" +
+                    "1. 设置 → 应用 → 应用启动管理 → 关闭自动管理，全开「自启动 / 关联启动 / 后台活动」\n" +
+                    "2. 多任务后台下拉锁定卡片"
+            else ->
+                "熄屏稳定盯盘请将「干洗狗庄」和「梯子软件」均加入系统电池无限制白名单并开启自启动。"
         }
-        runCatching {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
+
+        AlertDialog.Builder(this)
+            .setTitle("🛡️ 熄屏防杀后台设置指引")
+            .setMessage(guide)
+            .setPositiveButton("去开电池白名单") { _, _ ->
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                    Toast.makeText(this, "已在系统电池白名单，请继续在应用详情里开启后台高耗电与自启动", Toast.LENGTH_LONG).show()
+                } else {
+                    runCatching {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    }.onFailure {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }
             }
-            startActivity(intent)
-        }.onFailure {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
+            .setNeutralButton("打开应用详情页") { _, _ ->
+                runCatching {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                }
+            }
+            .setNegativeButton("知道了", null)
+            .show()
     }
 
     private fun setupLicenseGate() {
@@ -1741,17 +1803,22 @@ class MainActivity : AppCompatActivity() {
 
                 launch {
                     repo.alerts.collect { list ->
-                        alertAdapter.submit(list, repo.tickers.value)
+                        alertAdapter.submit(list, repo.exchangeTickers.value)
                         binding.tvAlertsEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
                         updateChartHeaderOverlay()
                     }
                 }
 
                 launch {
-                    repo.tickers.collect { map ->
+                    repo.tickers.collect {
                         refreshCoinChipPrices()
                         updateChartHeaderOverlay()
-                        alertAdapter.submit(repo.alerts.value, map)
+                    }
+                }
+
+                launch {
+                    repo.exchangeTickers.collect { exMap ->
+                        alertAdapter.submit(repo.alerts.value, exMap)
                     }
                 }
 

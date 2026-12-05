@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -34,7 +35,9 @@ class MonitorForegroundService : Service() {
     private var traderLoopJob: Job? = null
     private var notifRefreshJob: Job? = null
     private var licenseGuardJob: Job? = null
+    private var wakeLockRenewJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var volumeReceiverRegistered = false
 
     private val volumeKeyReceiver = object : BroadcastReceiver() {
@@ -61,7 +64,13 @@ class MonitorForegroundService : Service() {
         }
 
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AoyingMonitor::KeepAliveWakeLock").apply {
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GanxiMonitor::KeepAliveWakeLock").apply {
+            setReferenceCounted(false)
+            runCatching { acquire(60_000L) }
+        }
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        @Suppress("DEPRECATION")
+        wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "GanxiMonitor::WifiLock")?.apply {
             setReferenceCounted(false)
             runCatching { acquire() }
         }
@@ -85,12 +94,16 @@ class MonitorForegroundService : Service() {
             else -> {
                 ensureForeground()
                 serviceScope.launch {
-                    val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = false)
-                    if (st is LicenseManager.LicenseState.Valid) {
+                    val st = LicenseManager.verifyOnline(this@MonitorForegroundService, isBackgroundRecheck = true)
+                    if (st is LicenseManager.LicenseState.Expired ||
+                        st is LicenseManager.LicenseState.Tampered ||
+                        st is LicenseManager.LicenseState.Unactivated
+                    ) {
+                        handleUnauthorizedStop(st)
+                    } else {
+                        // Valid OR transient NetworkError on screen-off service restart: keep engines alive and reconnect!
                         startEngines()
                         startLicenseGuardLoop()
-                    } else {
-                        handleUnauthorizedStop(st)
                     }
                 }
                 return START_STICKY
@@ -100,10 +113,16 @@ class MonitorForegroundService : Service() {
 
     private fun ensureForeground() {
         val notification = AlertNotifier.buildForegroundNotification(this, buildStatusSummary())
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(FG_NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(FG_NOTIF_ID, notification)
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                startForeground(FG_NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                startForeground(FG_NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            }
+            else -> {
+                startForeground(FG_NOTIF_ID, notification)
+            }
         }
         repo.updateRuntimeStatus { it.copy(serviceRunning = true) }
     }
@@ -144,6 +163,15 @@ class MonitorForegroundService : Service() {
                         buildStatusSummary()
                     )
                     nm.notify(FG_NOTIF_ID, notif)
+                }
+            }
+        }
+
+        if (wakeLockRenewJob == null || wakeLockRenewJob?.isActive != true) {
+            wakeLockRenewJob = serviceScope.launch {
+                while (isActive) {
+                    delay(50_000L)
+                    runCatching { wakeLock?.acquire(60_000L) }
                 }
             }
         }
@@ -188,11 +216,13 @@ class MonitorForegroundService : Service() {
 
     private fun stopAllAndFinish() {
         licenseGuardJob?.cancel()
+        wakeLockRenewJob?.cancel()
         traderLoopJob?.cancel()
         notifRefreshJob?.cancel()
         priceWsClient.stop()
         copyTradeEngine.cancelPendingBursts()
         repo.updateRuntimeStatus { it.copy(serviceRunning = false, wsConnected = false) }
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

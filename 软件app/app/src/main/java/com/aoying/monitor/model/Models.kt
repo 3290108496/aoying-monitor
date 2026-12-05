@@ -40,6 +40,19 @@ enum class VibrationMode(val label: String) {
     ALARM_LONG("闹钟级持续震动")
 }
 
+enum class AlertExchange(
+    val label: String,
+    val shortLabel: String,
+    val legendKey: String,
+    val colorHex: String
+) {
+    BINANCE("币安 (Binance)", "币安", "Binance", "#F0B90B"),
+    OKX("欧易 (OKX)", "欧易", "OKX", "#38BDF8"),
+    GATE("Gate (芝麻)", "Gate", "Gate", "#34D399"),
+    BYBIT("Bybit", "Bybit", "Bybit", "#FB923C"),
+    BITGET("Bitget", "Bitget", "Bitget", "#2DD4BF")
+}
+
 data class PriceAlert(
     val id: Long = System.currentTimeMillis(),
     val symbol: String,
@@ -49,7 +62,8 @@ data class PriceAlert(
     val enabled: Boolean = true,
     val triggered: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ONCE,
-    val lastTriggeredAt: Long = 0L
+    val lastTriggeredAt: Long = 0L,
+    val exchange: AlertExchange = AlertExchange.BINANCE
 )
 
 data class TraderConfig(

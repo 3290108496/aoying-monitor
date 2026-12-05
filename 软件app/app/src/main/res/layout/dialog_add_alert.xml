@@ -74,7 +74,21 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="币种（输入任意币安合约，如 BTCUSDT / SUI / PEPE）"
+            android:text="盯盘交易所（默认币安，可按实际交易平台切换）"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <Spinner
+            android:id="@+id/spinnerAlertExchange"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="币种（输入永续合约，如 BTCUSDT / SUI / PEPE）"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 

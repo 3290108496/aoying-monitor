@@ -10,6 +10,7 @@ import com.aoying.monitor.databinding.ItemAlertBinding
 import com.aoying.monitor.databinding.ItemMessageBinding
 import com.aoying.monitor.databinding.ItemOrderBinding
 import com.aoying.monitor.model.AlertCondition
+import com.aoying.monitor.model.AlertExchange
 import com.aoying.monitor.model.LocalMessage
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.TickerSnapshot
@@ -17,18 +18,30 @@ import com.aoying.monitor.model.TraderOrderItem
 
 class PriceAlertAdapter(
     private val onToggle: (PriceAlert, Boolean) -> Unit,
-    private val onOpenChart: (String) -> Unit,
+    private val onOpenChart: (String, AlertExchange) -> Unit,
     private val onEdit: (PriceAlert) -> Unit,
     private val onDelete: (PriceAlert) -> Unit
 ) : RecyclerView.Adapter<PriceAlertAdapter.VH>() {
 
     private var items: List<PriceAlert> = emptyList()
-    private var tickers: Map<String, TickerSnapshot> = emptyMap()
+    private var exchangeTickers: Map<String, TickerSnapshot> = emptyMap()
 
     fun submit(alerts: List<PriceAlert>, tickerMap: Map<String, TickerSnapshot>) {
         items = alerts
-        tickers = tickerMap
+        exchangeTickers = tickerMap
         notifyDataSetChanged()
+    }
+
+    private fun lookupTicker(exchange: AlertExchange, rawSym: String): TickerSnapshot? {
+        val sym = rawSym.uppercase()
+        val prefix = "${exchange.name}:"
+        exchangeTickers[prefix + sym]?.let { return it }
+        if (sym.startsWith("1000")) {
+            exchangeTickers[prefix + sym.removePrefix("1000")]?.let { return it }
+        } else {
+            exchangeTickers[prefix + "1000$sym"]?.let { return it }
+        }
+        return null
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -39,9 +52,12 @@ class PriceAlertAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         val b = holder.binding
-        val ticker = tickers[item.symbol]
+        val exchange = item.exchange
+        val ticker = lookupTicker(exchange, item.symbol)
         val cur = ticker?.price
 
+        b.tvAlertExchangeBadge.text = "交易所：${exchange.label}"
+        b.tvAlertExchangeBadge.setTextColor(Color.parseColor(exchange.colorHex))
         b.tvAlertSymbol.text = item.symbol
         val condStr = if (item.condition == AlertCondition.SPIKE) {
             "${item.condition.shortLabel} ${FormatUtils.formatNum(item.targetValue, 2)}%"
@@ -91,7 +107,7 @@ class PriceAlertAdapter(
             onToggle(item, checked)
         }
 
-        b.btnAlertChart.setOnClickListener { onOpenChart(item.symbol) }
+        b.btnAlertChart.setOnClickListener { onOpenChart(item.symbol, exchange) }
         b.btnAlertEdit.setOnClickListener { onEdit(item) }
         b.btnAlertDelete.setOnClickListener { onDelete(item) }
     }

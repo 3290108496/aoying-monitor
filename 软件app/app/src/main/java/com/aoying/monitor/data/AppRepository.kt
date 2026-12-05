@@ -2,6 +2,7 @@ package com.aoying.monitor.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.aoying.monitor.model.AlertExchange
 import com.aoying.monitor.model.AppSettings
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
@@ -48,6 +49,12 @@ class AppRepository private constructor(context: Context) {
 
     private val _tickers = MutableStateFlow<Map<String, TickerSnapshot>>(emptyMap())
     val tickers: StateFlow<Map<String, TickerSnapshot>> = _tickers.asStateFlow()
+
+    // Key = "${exchange.name}:${symbol.uppercase()}"
+    private val _exchangeTickers = MutableStateFlow<Map<String, TickerSnapshot>>(emptyMap())
+    val exchangeTickers: StateFlow<Map<String, TickerSnapshot>> = _exchangeTickers.asStateFlow()
+
+    private val msgLock = Any()
 
     private val _quickCoins = MutableStateFlow(loadQuickCoins())
     val quickCoins: StateFlow<List<String>> = _quickCoins.asStateFlow()
@@ -138,26 +145,34 @@ class AppRepository private constructor(context: Context) {
     }
 
     fun addLocalMessage(msg: LocalMessage) {
-        val next = (listOf(msg) + _messages.value).take(MAX_MESSAGES)
-        _messages.value = next
-        saveMessages(next)
+        synchronized(msgLock) {
+            val next = (listOf(msg) + _messages.value).take(MAX_MESSAGES)
+            _messages.value = next
+            saveMessages(next)
+        }
     }
 
     fun markMessageRead(msgId: Long) {
-        val next = _messages.value.map { if (it.id == msgId) it.copy(unread = false) else it }
-        _messages.value = next
-        saveMessages(next)
+        synchronized(msgLock) {
+            val next = _messages.value.map { if (it.id == msgId) it.copy(unread = false) else it }
+            _messages.value = next
+            saveMessages(next)
+        }
     }
 
     fun markAllMessagesRead() {
-        val next = _messages.value.map { it.copy(unread = false) }
-        _messages.value = next
-        saveMessages(next)
+        synchronized(msgLock) {
+            val next = _messages.value.map { it.copy(unread = false) }
+            _messages.value = next
+            saveMessages(next)
+        }
     }
 
     fun clearAllMessages() {
-        _messages.value = emptyList()
-        saveMessages(emptyList())
+        synchronized(msgLock) {
+            _messages.value = emptyList()
+            saveMessages(emptyList())
+        }
     }
 
     fun updateTickers(batch: Map<String, TickerSnapshot>) {
@@ -167,6 +182,40 @@ class AppRepository private constructor(context: Context) {
             mutable.putAll(batch)
             mutable
         }
+        updateExchangeTickers(AlertExchange.BINANCE, batch)
+    }
+
+    fun updateExchangeTickers(exchange: AlertExchange, batch: Map<String, TickerSnapshot>) {
+        if (batch.isEmpty()) return
+        val prefix = "${exchange.name}:"
+        _exchangeTickers.update { old ->
+            val mutable = old.toMutableMap()
+            for ((sym, snap) in batch) {
+                mutable[prefix + sym.uppercase()] = snap
+            }
+            mutable
+        }
+    }
+
+    fun getExchangeTicker(exchange: AlertExchange, rawSymbol: String): TickerSnapshot? {
+        val sym = rawSymbol.uppercase()
+        val map = _exchangeTickers.value
+        val prefix = "${exchange.name}:"
+        map[prefix + sym]?.let { return it }
+        if (sym.startsWith("1000")) {
+            map[prefix + sym.removePrefix("1000")]?.let { return it }
+        } else {
+            map[prefix + "1000$sym"]?.let { return it }
+        }
+        if (exchange == AlertExchange.BINANCE) {
+            _tickers.value[sym]?.let { return it }
+            if (sym.startsWith("1000")) {
+                _tickers.value[sym.removePrefix("1000")]?.let { return it }
+            } else {
+                _tickers.value["1000$sym"]?.let { return it }
+            }
+        }
+        return null
     }
 
     fun addQuickCoin(rawSymbol: String) {
@@ -249,8 +298,14 @@ class AppRepository private constructor(context: Context) {
     private fun loadAlerts(): List<PriceAlert> {
         val raw = prefs.getString(KEY_ALERTS, null) ?: return emptyList()
         val type = object : TypeToken<List<PriceAlert>>() {}.type
-        return runCatching { gson.fromJson<List<PriceAlert>>(raw, type) ?: emptyList() }
-            .getOrDefault(emptyList())
+        return runCatching {
+            val parsed = gson.fromJson<List<PriceAlert>>(raw, type) ?: emptyList()
+            // Legacy JSON compatibility: Gson may populate null into non-null enum fields
+            parsed.map { a ->
+                @Suppress("SENSELESS_COMPARISON")
+                if (a.exchange == null) a.copy(exchange = AlertExchange.BINANCE) else a
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun saveAlerts(list: List<PriceAlert>) {

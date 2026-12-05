@@ -35,8 +35,8 @@ import java.util.concurrent.atomic.AtomicInteger
 object AlertNotifier {
 
     const val CHANNEL_FOREGROUND = "aoying_fg_monitor"
-    const val CHANNEL_ALERT_SOUND = "aoying_alert_sound_v2"
-    const val CHANNEL_ALERT_SILENT = "aoying_alert_silent_v2"
+    const val CHANNEL_ALERT_SOUND = "aoying_alert_sound_v3"
+    const val CHANNEL_ALERT_SILENT = "aoying_alert_silent_v3"
 
     const val EXTRA_OPEN_SYMBOL = "extra_open_symbol"
     const val EXTRA_CG_MODE = "extra_cg_mode"
@@ -67,7 +67,7 @@ object AlertNotifier {
 
         val soundChannel = NotificationChannel(
             CHANNEL_ALERT_SOUND,
-            "点位与跟单提醒（有提示音）",
+            "干洗狗庄提醒（有提示音）",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "币子点位与博主跟单提醒（震动由软件按博主/币子节奏精准控制）"
@@ -75,18 +75,20 @@ object AlertNotifier {
             setSound(alarmSound, audioAttrs)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             enableLights(true)
+            setBypassDnd(true)
         }
 
         val silentChannel = NotificationChannel(
             CHANNEL_ALERT_SILENT,
-            "点位与跟单提醒（无提示音）",
+            "干洗狗庄提醒（无提示音横幅）",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "静音但保留锁屏横幅弹窗（震动由软件独立开关控制）"
+            description = "无提示音但强弹锁屏横幅（震动由软件独立开关控制）"
             enableVibration(false)
             setSound(null, null)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             enableLights(true)
+            setBypassDnd(true)
         }
 
         nm.createNotificationChannel(fgChannel)
@@ -221,14 +223,16 @@ object AlertNotifier {
 
         if (shouldVibrate) {
             when (type) {
-                "error" -> VibrationHelper.vibrateErrorOnce(appCtx)
+                "error" -> VibrationHelper.vibrateErrorOnce(appCtx, customLabel = title)
                 "trader" -> VibrationHelper.vibrateTraderDoubleX3(
                     appCtx,
-                    loop2Min = settings.traderAlertMode == TraderNotifyMode.VIBRATE_2MIN
+                    loop2Min = settings.traderAlertMode == TraderNotifyMode.VIBRATE_2MIN,
+                    customLabel = title
                 )
                 else -> VibrationHelper.vibrateCoinEvenX3(
                     appCtx,
-                    loop2Min = settings.coinAlertMode == CoinNotifyMode.VIBRATE_2MIN
+                    loop2Min = settings.coinAlertMode == CoinNotifyMode.VIBRATE_2MIN,
+                    customLabel = title
                 )
             }
         }

@@ -45,7 +45,7 @@ object VibrationHelper {
      * 博主盯盘专属震动：以一定频率连续两次震动，连着三次（嗒嗒 - 停 - 嗒嗒 - 停 - 嗒嗒）
      * @param loop2Min true 时按该节奏连续循环震动 2 分钟（120秒）
      */
-    fun vibrateTraderDoubleX3(context: Context, loop2Min: Boolean = false) {
+    fun vibrateTraderDoubleX3(context: Context, loop2Min: Boolean = false, customLabel: String? = null) {
         val timings = if (loop2Min) {
             longArrayOf(
                 0,
@@ -76,7 +76,8 @@ object VibrationHelper {
                 255, 0, 255
             )
         }
-        val label = if (loop2Min) "博主跟单 · 连震2分钟" else "博主跟单 · 连震2次×3组"
+        val label = customLabel?.takeIf { it.isNotBlank() }
+            ?: if (loop2Min) "博主跟单 · 连震2分钟" else "博主跟单 · 连震2次×3组"
         val durationSec = if (loop2Min) 120 else 3
         playWaveform(context, timings, amplitudes, if (loop2Min) 0 else -1, label, durationSec)
     }
@@ -85,7 +86,7 @@ object VibrationHelper {
      * 币子盯盘专属震动：以一定频率均匀震动 3 次（嗒 —— 停 —— 嗒 —— 停 —— 嗒）
      * @param loop2Min true 时按该节奏连续循环震动 2 分钟（120秒）
      */
-    fun vibrateCoinEvenX3(context: Context, loop2Min: Boolean = false) {
+    fun vibrateCoinEvenX3(context: Context, loop2Min: Boolean = false, customLabel: String? = null) {
         val timings = if (loop2Min) {
             longArrayOf(
                 0,
@@ -116,7 +117,8 @@ object VibrationHelper {
                 255
             )
         }
-        val label = if (loop2Min) "币子盯盘 · 连震2分钟" else "币子盯盘 · 均匀震动3次"
+        val label = customLabel?.takeIf { it.isNotBlank() }
+            ?: if (loop2Min) "币子盯盘 · 连震2分钟" else "币子盯盘 · 均匀震动3次"
         val durationSec = if (loop2Min) 120 else 3
         playWaveform(context, timings, amplitudes, if (loop2Min) 0 else -1, label, durationSec)
     }
@@ -124,10 +126,10 @@ object VibrationHelper {
     /**
      * 无法监视博主跟单报错专用单次短震（绝不连震 2 分钟）
      */
-    fun vibrateErrorOnce(context: Context) {
+    fun vibrateErrorOnce(context: Context, customLabel: String? = null) {
         val timings = longArrayOf(0, 280, 140, 280)
         val amplitudes = intArrayOf(0, 230, 0, 230)
-        playWaveform(context, timings, amplitudes, -1, "跟单报错单次提醒", 2)
+        playWaveform(context, timings, amplitudes, -1, customLabel?.takeIf { it.isNotBlank() } ?: "跟单报错单次提醒", 2)
     }
 
     private fun playWaveform(
