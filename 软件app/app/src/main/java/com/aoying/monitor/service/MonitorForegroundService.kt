@@ -1,6 +1,8 @@
 package com.aoying.monitor.service
 
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,6 +13,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.license.LicenseManager
@@ -39,6 +42,11 @@ class MonitorForegroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var volumeReceiverRegistered = false
+
+    @Volatile
+    private var lastTraderTickWallMs = 0L
+    @Volatile
+    private var isTraderPollRunning = false
 
     private val volumeKeyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -86,7 +94,21 @@ class MonitorForegroundService : Service() {
                 ensureForeground()
                 serviceScope.launch {
                     if (LicenseManager.isCurrentlyValid()) {
-                        copyTradeEngine.pollAllEnabledOnce()
+                        runSinglePollRound(forcePositions = true)
+                    }
+                }
+                return START_STICKY
+            }
+            ACTION_ALARM_TICK -> {
+                ensureForeground()
+                serviceScope.launch {
+                    val settings = repo.settings.value
+                    if (settings.monitoringEnabled && settings.traderMonitorEnabled &&
+                        LicenseManager.state.value !is LicenseManager.LicenseState.Expired &&
+                        LicenseManager.state.value !is LicenseManager.LicenseState.Tampered
+                    ) {
+                        runSinglePollRound(forcePositions = false)
+                        scheduleNextTraderAlarm()
                     }
                 }
                 return START_STICKY
@@ -131,21 +153,17 @@ class MonitorForegroundService : Service() {
         priceWsClient.start()
 
         if (traderLoopJob == null || traderLoopJob?.isActive != true) {
+            scheduleNextTraderAlarm()
             traderLoopJob = serviceScope.launch {
-                var nextPollAtMs = 0L
                 while (isActive) {
                     val settings = repo.settings.value
                     val baseMs = settings.pollIntervalSec.coerceIn(5, 300) * 1000L
                     val now = System.currentTimeMillis()
                     if (settings.monitoringEnabled && settings.traderMonitorEnabled) {
-                        if (nextPollAtMs == 0L || now >= nextPollAtMs) {
-                            copyTradeEngine.pollNextTrader()
-                            // ±15% random jitter prevents robotic cadence detection
-                            val jitterFactor = Random.nextDouble(0.85, 1.15)
-                            nextPollAtMs = System.currentTimeMillis() + (baseMs * jitterFactor).toLong()
-                        } else if (nextPollAtMs - now > (baseMs * 1.25).toLong()) {
-                            // If user shortened pollIntervalSec, apply promptly
-                            nextPollAtMs = now + baseMs
+                        val elapsed = now - lastTraderTickWallMs
+                        if (lastTraderTickWallMs == 0L || elapsed >= (baseMs * 0.92).toLong()) {
+                            runSinglePollRound(forcePositions = false)
+                            scheduleNextTraderAlarm()
                         }
                     }
                     delay(1000L)
@@ -214,7 +232,67 @@ class MonitorForegroundService : Service() {
         stopAllAndFinish()
     }
 
+    private suspend fun runSinglePollRound(forcePositions: Boolean) {
+        if (isTraderPollRunning) return
+        isTraderPollRunning = true
+        lastTraderTickWallMs = System.currentTimeMillis()
+        try {
+            if (forcePositions) {
+                copyTradeEngine.pollAllEnabledOnce()
+            } else {
+                copyTradeEngine.pollAllEnabledFast()
+            }
+        } finally {
+            lastTraderTickWallMs = System.currentTimeMillis()
+            isTraderPollRunning = false
+        }
+    }
+
+    private fun buildAlarmPendingIntent(): PendingIntent {
+        val intent = Intent(this, TraderPollAlarmReceiver::class.java)
+        return PendingIntent.getBroadcast(
+            this,
+            ALARM_REQ_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun scheduleNextTraderAlarm() {
+        val settings = repo.settings.value
+        if (!settings.monitoringEnabled || !settings.traderMonitorEnabled) {
+            cancelTraderAlarm()
+            return
+        }
+        val baseMs = settings.pollIntervalSec.coerceIn(5, 300) * 1000L
+        val jitterFactor = Random.nextDouble(0.92, 1.08)
+        val delayMs = (baseMs * jitterFactor).toLong().coerceAtLeast(5_000L)
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = buildAlarmPendingIntent()
+        runCatching {
+            val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.canScheduleExactAlarms()
+            } else {
+                true
+            }
+            if (canExact) {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            }
+        }
+    }
+
+    private fun cancelTraderAlarm() {
+        runCatching {
+            val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.cancel(buildAlarmPendingIntent())
+        }
+    }
+
     private fun stopAllAndFinish() {
+        cancelTraderAlarm()
         licenseGuardJob?.cancel()
         wakeLockRenewJob?.cancel()
         traderLoopJob?.cancel()
@@ -228,6 +306,7 @@ class MonitorForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        cancelTraderAlarm()
         if (volumeReceiverRegistered) {
             runCatching { unregisterReceiver(volumeKeyReceiver) }
             volumeReceiverRegistered = false
@@ -246,9 +325,11 @@ class MonitorForegroundService : Service() {
 
     companion object {
         private const val FG_NOTIF_ID = 1001
+        private const val ALARM_REQ_CODE = 1002
         const val ACTION_START = "com.aoying.monitor.ACTION_START"
         const val ACTION_STOP = "com.aoying.monitor.ACTION_STOP"
         const val ACTION_POLL_TRADERS_NOW = "com.aoying.monitor.ACTION_POLL_TRADERS_NOW"
+        const val ACTION_ALARM_TICK = "com.aoying.monitor.ACTION_ALARM_TICK"
 
         fun start(context: Context) {
             val intent = Intent(context, MonitorForegroundService::class.java).apply {
@@ -269,6 +350,13 @@ class MonitorForegroundService : Service() {
                 action = ACTION_POLL_TRADERS_NOW
             }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun triggerAlarmTick(context: Context) {
+            val intent = Intent(context, MonitorForegroundService::class.java).apply {
+                action = ACTION_ALARM_TICK
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
         }
     }
 }

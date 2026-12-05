@@ -81,6 +81,21 @@ class BinanceCopyTradeEngine(
         pollSingleTrader(trader, allowPush = true, forceRefreshPositions = false)
     }
 
+    suspend fun pollAllEnabledFast() {
+        val settings = repo.settings.value
+        if (!settings.monitoringEnabled || !settings.traderMonitorEnabled) return
+        if (System.currentTimeMillis() < backoffUntilMs) return
+
+        val activeTraders = repo.traders.value.filter { it.enabled }
+        if (activeTraders.isEmpty()) return
+
+        for ((idx, trader) in activeTraders.withIndex()) {
+            if (idx > 0) delay(350L)
+            if (System.currentTimeMillis() < backoffUntilMs) break
+            pollSingleTrader(trader, allowPush = true, forceRefreshPositions = false)
+        }
+    }
+
     suspend fun pollAllEnabledOnce() {
         val activeTraders = repo.traders.value.filter { it.enabled }
         orderHistorySoftCooldownUntilMs = 0L

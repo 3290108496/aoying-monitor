@@ -182,7 +182,7 @@ data class AppSettings(
     val monitoringEnabled: Boolean = true,
     val traderMonitorEnabled: Boolean = true,
     val pollIntervalSec: Int = 15,
-    val mergeWindowSec: Int = 15,
+    val mergeWindowSec: Int = 0,
     val traderErrorAlertEnabled: Boolean = true,
     val traderErrorThreshold: Int = 3,
     val coinAlertMode: CoinNotifyMode = CoinNotifyMode.VIBRATE_ONCE,

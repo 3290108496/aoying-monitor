@@ -337,6 +337,7 @@ class AppRepository private constructor(context: Context) {
 
             parsed.copy(
                 pollIntervalSec = if (isLegacyV1 && parsed.pollIntervalSec <= 5) 15 else parsed.pollIntervalSec.coerceIn(5, 300),
+                mergeWindowSec = 0,
                 traderErrorAlertEnabled = if (isLegacyV1) true else parsed.traderErrorAlertEnabled,
                 traderErrorThreshold = if (parsed.traderErrorThreshold <= 0) 3 else parsed.traderErrorThreshold,
                 coinAlertMode = coinMode,
