@@ -40,6 +40,11 @@
             android:exported="false"
             android:label="同步币安登录态" />
 
+        <activity
+            android:name=".ui.TraderPnlActivity"
+            android:exported="false"
+            android:label="博主盈亏记录" />
+
         <service
             android:name=".service.MonitorForegroundService"
             android:enabled="true"

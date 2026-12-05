@@ -1,9 +1,12 @@
 package com.aoying.monitor.ui
 
 import android.graphics.Color
+import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.databinding.ItemAlertBinding
@@ -263,10 +266,11 @@ class TraderPnlCycleAdapter(
         b.tvCycleStatus.setTextColor(Color.parseColor(statusColor))
 
         val totalSign = if (item.totalPnl >= 0.0) "+" else ""
-        b.tvCyclePnlTotal.text = "$totalSign${FormatUtils.formatNum(item.totalPnl, 2)} USDT"
+        val stillOpen = item.status == PnlCycleStatus.OPEN_ONLY || item.status == PnlCycleStatus.PARTIAL_CLOSED
+        val pnlPrefix = if (stillOpen) "实时盈亏：" else "本单盈亏："
+        b.tvCyclePnlTotal.text = "$pnlPrefix$totalSign${FormatUtils.formatNum(item.totalPnl, 2)} USDT"
         b.tvCyclePnlTotal.setTextColor(Color.parseColor(if (item.totalPnl >= 0.0) "#0ECB81" else "#F6465D"))
 
-        val stillOpen = item.status == PnlCycleStatus.OPEN_ONLY || item.status == PnlCycleStatus.PARTIAL_CLOSED
         if (stillOpen && item.livePrice != null) {
             b.tvCycleLivePrice.text = "现价 ${FormatUtils.formatPrice(item.livePrice)}"
             b.tvCycleLivePrice.visibility = View.VISIBLE
@@ -274,34 +278,89 @@ class TraderPnlCycleAdapter(
             b.tvCycleLivePrice.visibility = View.GONE
         }
 
+        // Real-time aggregated holding price & position size
+        val remainNotional = item.remainingQty * (item.livePrice ?: item.avgOpenPrice)
+        b.tvCycleHoldingSummary.text = when (item.status) {
+            PnlCycleStatus.OPEN_ONLY ->
+                "当前总持仓：均价 ${FormatUtils.formatPrice(item.avgOpenPrice)} | 剩 ${FormatUtils.formatNum(item.remainingQty, 4)} ${item.baseAsset} (${FormatUtils.formatNotional(remainNotional)})"
+            PnlCycleStatus.PARTIAL_CLOSED ->
+                "当前总持仓：均价 ${FormatUtils.formatPrice(item.avgOpenPrice)} | 剩 ${FormatUtils.formatNum(item.remainingQty, 4)} ${item.baseAsset} (${FormatUtils.formatNotional(remainNotional)})"
+            PnlCycleStatus.FULLY_CLOSED ->
+                "累计开仓 ${item.openCount}次 @ ${FormatUtils.formatPrice(item.avgOpenPrice)} | 平仓 ${item.closeCount}次 @ ${FormatUtils.formatPrice(item.avgClosePrice)} · 已平完"
+            PnlCycleStatus.LEGACY_CLOSE ->
+                "历史老仓平单：平仓 ${item.closeCount}次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 总量 ${FormatUtils.formatNum(item.closeQty, 4)} ${item.baseAsset}"
+        }
+
         val rSign = if (item.realizedPnl >= 0.0) "+" else ""
         val uSign = if (item.unrealizedPnl >= 0.0) "+" else ""
-        b.tvCyclePnlDetail.text = if (stillOpen) {
-            "已实现 $rSign${FormatUtils.formatNum(item.realizedPnl, 2)} U  |  未平浮盈 $uSign${FormatUtils.formatNum(item.unrealizedPnl, 2)} U"
+        if (stillOpen) {
+            b.tvCyclePnlDetail.visibility = View.VISIBLE
+            b.tvCyclePnlDetail.text =
+                "开仓 ${item.openCount}次 / 平仓 ${item.closeCount}次 · 已实现 $rSign${FormatUtils.formatNum(item.realizedPnl, 2)} U | 浮盈 $uSign${FormatUtils.formatNum(item.unrealizedPnl, 2)} U"
         } else {
-            "已实现盈亏 $rSign${FormatUtils.formatNum(item.realizedPnl, 2)} U"
+            b.tvCyclePnlDetail.visibility = View.GONE
         }
 
-        b.tvCycleOpenLine.text = if (item.openCount > 0) {
-            "开仓 ${item.openCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgOpenPrice)} · 总量 ${FormatUtils.formatNum(item.openQty, 4)} ${item.baseAsset}"
-        } else {
-            "开仓记录早于拉取窗口（历史老仓）"
-        }
+        // Populate every single open/close fill with exact time, action, price, size & per-fill PnL
+        val container = b.cycleOrdersContainer
+        container.removeAllViews()
+        val ctx = container.context
+        val dp = ctx.resources.displayMetrics.density
+        for (ord in item.orders) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (3 * dp).toInt() }
+            }
 
-        b.tvCycleCloseLine.text = when (item.status) {
-            PnlCycleStatus.OPEN_ONLY ->
-                "平仓 0 次 · 剩余持仓 ${FormatUtils.formatNum(item.remainingQty, 4)} ${item.baseAsset}"
-            PnlCycleStatus.PARTIAL_CLOSED ->
-                "平仓 ${item.closeCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 已平 ${FormatUtils.formatNum(item.closeQty, 4)} · 剩余 ${FormatUtils.formatNum(item.remainingQty, 4)} ${item.baseAsset}"
-            PnlCycleStatus.FULLY_CLOSED ->
-                "平仓 ${item.closeCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 已平 ${FormatUtils.formatNum(item.closeQty, 4)} ${item.baseAsset}（已平完）"
-            PnlCycleStatus.LEGACY_CLOSE ->
-                "平仓 ${item.closeCount} 次 · 均价 ${FormatUtils.formatPrice(item.avgClosePrice)} · 平仓量 ${FormatUtils.formatNum(item.closeQty, 4)} ${item.baseAsset}"
-        }
+            val timeTv = TextView(ctx).apply {
+                text = FormatUtils.formatTimeFull(ord.orderTime)
+                textSize = 10f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#8A9BB5"))
+            }
 
-        val tStart = FormatUtils.formatTimeFull(item.firstOrderTime)
-        val tEnd = FormatUtils.formatTimeFull(item.lastOrderTime)
-        b.tvCycleTimeLine.text = if (item.firstOrderTime == item.lastOrderTime) "时间：$tEnd" else "区间：$tStart → $tEnd"
+            val badgeTv = TextView(ctx).apply {
+                text = " ${ord.badge} "
+                textSize = 10f
+                setTextColor(
+                    Color.parseColor(
+                        if (!ord.isClose) {
+                            if (ord.direction == "SHORT") "#FCA5A5" else "#34D399"
+                        } else {
+                            "#F0B90B"
+                        }
+                    )
+                )
+            }
+
+            val notional = if (ord.notionalUsdt > 0.0) ord.notionalUsdt else ord.avgPrice * ord.executedQty
+            val pnlSuffix = if (ord.isClose && kotlin.math.abs(ord.realizedPnl) > 1e-6) {
+                val ps = if (ord.realizedPnl >= 0.0) "+" else ""
+                "  $ps${FormatUtils.formatNum(ord.realizedPnl, 1)}U"
+            } else ""
+
+            val detailTv = TextView(ctx).apply {
+                text = "@${FormatUtils.formatPrice(ord.avgPrice)}  ${FormatUtils.formatNum(ord.executedQty, 4)} ${ord.baseAsset} (${FormatUtils.formatNotional(notional)})$pnlSuffix"
+                textSize = 10f
+                typeface = Typeface.MONOSPACE
+                setTextColor(
+                    if (ord.isClose && kotlin.math.abs(ord.realizedPnl) > 1e-6) {
+                        Color.parseColor(if (ord.realizedPnl >= 0.0) "#0ECB81" else "#F6465D")
+                    } else {
+                        Color.parseColor("#CBD5E1")
+                    }
+                )
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            row.addView(timeTv)
+            row.addView(badgeTv)
+            row.addView(detailTv)
+            container.addView(row)
+        }
 
         b.btnCycleDelete.setOnClickListener { onDeleteCycle(item) }
     }

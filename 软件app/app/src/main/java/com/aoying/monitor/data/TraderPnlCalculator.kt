@@ -132,7 +132,8 @@ object TraderPnlCalculator {
                         unrealizedPnl = unrealizedPnl,
                         livePrice = livePrice,
                         firstOrderTime = first.orderTime,
-                        lastOrderTime = last.orderTime
+                        lastOrderTime = last.orderTime,
+                        orders = bucket.toList()
                     )
                 )
             }

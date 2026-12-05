@@ -2,12 +2,12 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="8dp"
+    android:layout_marginBottom="9dp"
     android:background="@drawable/bg_card"
     android:orientation="vertical"
     android:padding="11dp">
 
-    <!-- Header Row: Direction + Symbol + Status + Delete -->
+    <!-- Row 1: Direction + Symbol + Status + Delete -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -31,7 +31,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:text="BTCUSDT"
+            android:text="ETHUSDT"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -57,7 +57,7 @@
         <TextView
             android:id="@+id/btnCycleDelete"
             android:layout_width="wrap_content"
-            android:layout_height="26dp"
+            android:layout_height="24dp"
             android:background="@drawable/bg_chip"
             android:gravity="center"
             android:paddingHorizontal="8dp"
@@ -66,7 +66,7 @@
             android:textSize="10.5sp" />
     </LinearLayout>
 
-    <!-- PnL Big Row -->
+    <!-- Row 2: Per-Coin Live PnL + Live Price -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -79,9 +79,9 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="+0.00 USDT"
+            android:text="实时盈亏：+0.00 USDT"
             android:textColor="@color/accent_green"
-            android:textSize="15sp"
+            android:textSize="14.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -93,39 +93,37 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- Row 3: Live Total Holding Price & Remaining Size Summary -->
+    <TextView
+        android:id="@+id/tvCycleHoldingSummary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:text="总持仓：均价 -- | 剩 --"
+        android:textColor="#E2E8F0"
+        android:textSize="11.5sp" />
+
     <TextView
         android:id="@+id/tvCyclePnlDetail"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="已实现 +0.00 U | 浮盈 +0.00 U"
-        android:textColor="#CBD5E1"
-        android:textSize="11sp" />
-
-    <TextView
-        android:id="@+id/tvCycleOpenLine"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:text="开仓 1 次 · 均价 -- · 总量 --"
-        android:textColor="@color/text_secondary"
-        android:textSize="11sp" />
-
-    <TextView
-        android:id="@+id/tvCycleCloseLine"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:text="平仓 0 次 · 剩余持仓 --"
-        android:textColor="@color/text_secondary"
-        android:textSize="11sp" />
-
-    <TextView
-        android:id="@+id/tvCycleTimeLine"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
         android:text=""
-        android:textColor="#64748B"
+        android:textColor="@color/text_secondary"
         android:textSize="10.5sp" />
+
+    <!-- Divider -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="6dp"
+        android:background="#1E293B" />
+
+    <!-- Individual Open/Close Order Fills List (compact rows with exact time, price, size) -->
+    <LinearLayout
+        android:id="@+id/cycleOrdersContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
 </LinearLayout>

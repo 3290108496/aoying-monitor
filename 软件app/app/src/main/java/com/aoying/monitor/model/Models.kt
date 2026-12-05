@@ -151,7 +151,8 @@ data class TraderPnlCycle(
     val unrealizedPnl: Double,
     val livePrice: Double?,
     val firstOrderTime: Long,
-    val lastOrderTime: Long
+    val lastOrderTime: Long,
+    val orders: List<TraderPnlOrderRecord> = emptyList()
 ) {
     val totalPnl: Double get() = realizedPnl + unrealizedPnl
 }
