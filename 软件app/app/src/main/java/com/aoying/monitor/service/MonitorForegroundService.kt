@@ -103,11 +103,15 @@ class MonitorForegroundService : Service() {
                 ensureForeground()
                 serviceScope.launch {
                     val settings = repo.settings.value
-                    if (settings.monitoringEnabled && settings.traderMonitorEnabled &&
-                        LicenseManager.state.value !is LicenseManager.LicenseState.Expired &&
-                        LicenseManager.state.value !is LicenseManager.LicenseState.Tampered
-                    ) {
-                        runSinglePollRound(forcePositions = false)
+                    val licenseBlocked = LicenseManager.state.value is LicenseManager.LicenseState.Expired ||
+                        LicenseManager.state.value is LicenseManager.LicenseState.Tampered
+                    if (settings.monitoringEnabled && !licenseBlocked) {
+                        // 1. Force-refresh price alerts across Binance + OKX/Gate/Bybit/Bitget
+                        launch { priceWsClient.forceAlarmRefreshAndEvaluate() }
+                        // 2. Poll all enabled copy-traders if enabled
+                        if (settings.traderMonitorEnabled) {
+                            runSinglePollRound(forcePositions = false)
+                        }
                         scheduleNextTraderAlarm()
                     }
                 }
@@ -260,11 +264,17 @@ class MonitorForegroundService : Service() {
 
     private fun scheduleNextTraderAlarm() {
         val settings = repo.settings.value
-        if (!settings.monitoringEnabled || !settings.traderMonitorEnabled) {
+        val hasEnabledAlerts = repo.alerts.value.any { it.enabled }
+        if (!settings.monitoringEnabled || (!settings.traderMonitorEnabled && !hasEnabledAlerts)) {
             cancelTraderAlarm()
             return
         }
-        val baseMs = settings.pollIntervalSec.coerceIn(5, 300) * 1000L
+        val baseSec = if (settings.traderMonitorEnabled) {
+            settings.pollIntervalSec.coerceIn(5, 300)
+        } else {
+            15
+        }
+        val baseMs = baseSec * 1000L
         val jitterFactor = Random.nextDouble(0.92, 1.08)
         val delayMs = (baseMs * jitterFactor).toLong().coerceAtLeast(5_000L)
         val triggerAt = SystemClock.elapsedRealtime() + delayMs

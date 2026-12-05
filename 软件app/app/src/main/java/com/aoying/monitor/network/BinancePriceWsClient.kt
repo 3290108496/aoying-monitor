@@ -97,6 +97,25 @@ class BinancePriceWsClient(
         }
     }
 
+    /**
+     * Called directly from Doze-piercing AlarmManager wakeup so price alerts (Binance + OKX/Gate/Bybit/Bitget)
+     * never stall during deep screen-off sleep even if WebSocket or coroutine delay() was throttled.
+     */
+    suspend fun forceAlarmRefreshAndEvaluate() {
+        if (!repo.settings.value.monitoringEnabled) return
+        if (!active) start()
+        val now = System.currentTimeMillis()
+        val wsSilentMs = if (lastWsMessageAt == 0L) Long.MAX_VALUE else now - lastWsMessageAt
+        if (wsSilentMs > 4_000L) {
+            fetchAndApplyRestFallback(fullMarketFirst = repo.tickers.value.isEmpty())
+            if (wsSilentMs > 10_000L) {
+                wsUrlIndex = (wsUrlIndex + 1) % WS_URLS.size
+                connectInternal()
+            }
+        }
+        pollNonBinanceAlertExchanges()
+    }
+
     fun stop() {
         active = false
         reconnectJob?.cancel()

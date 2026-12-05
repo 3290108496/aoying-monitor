@@ -14,8 +14,10 @@ class TraderPollAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val appCtx = context.applicationContext
-        val settings = AppRepository.getInstance(appCtx).settings.value
-        if (!settings.monitoringEnabled || !settings.traderMonitorEnabled) return
+        val repo = AppRepository.getInstance(appCtx)
+        val settings = repo.settings.value
+        val hasEnabledAlerts = repo.alerts.value.any { it.enabled }
+        if (!settings.monitoringEnabled || (!settings.traderMonitorEnabled && !hasEnabledAlerts)) return
 
         // Hold a brief 10s WakeLock so CPU stays awake until MonitorForegroundService finishes this poll
         runCatching {
