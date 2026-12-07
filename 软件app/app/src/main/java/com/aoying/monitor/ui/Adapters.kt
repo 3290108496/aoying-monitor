@@ -10,11 +10,16 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.databinding.ItemAlertBinding
+import com.aoying.monitor.databinding.ItemAltReviewBinding
+import com.aoying.monitor.databinding.ItemAltSignalBinding
 import com.aoying.monitor.databinding.ItemMessageBinding
 import com.aoying.monitor.databinding.ItemOrderBinding
 import com.aoying.monitor.databinding.ItemPnlCycleBinding
 import com.aoying.monitor.model.AlertCondition
 import com.aoying.monitor.model.AlertExchange
+import com.aoying.monitor.model.AltRadarSignal
+import com.aoying.monitor.model.AltSignalReview
+import com.aoying.monitor.model.AltStrategyType
 import com.aoying.monitor.model.LocalMessage
 import com.aoying.monitor.model.PnlCycleStatus
 import com.aoying.monitor.model.PriceAlert
@@ -368,4 +373,103 @@ class TraderPnlCycleAdapter(
     override fun getItemCount(): Int = items.size
 
     class VH(val binding: ItemPnlCycleBinding) : RecyclerView.ViewHolder(binding.root)
+}
+
+class AltSignalAdapter(
+    private val onOpenChart: (String) -> Unit,
+    private val onQuickAlert: (AltRadarSignal) -> Unit
+) : RecyclerView.Adapter<AltSignalAdapter.VH>() {
+
+    private var items: List<AltRadarSignal> = emptyList()
+
+    fun submit(list: List<AltRadarSignal>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val b = ItemAltSignalBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(b)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        val b = holder.binding
+        b.tvAltStrategy.text = item.strategy.label
+        b.tvAltStrategy.setTextColor(
+            Color.parseColor(if (item.strategy == AltStrategyType.IGNITION) "#F0B90B" else "#38BDF8")
+        )
+        b.tvAltSymbol.text = item.symbol
+        b.tvAltScore.text = "${item.score} 分"
+        b.tvAltScore.setTextColor(
+            Color.parseColor(if (item.score >= 75) "#0ECB81" else "#F0B90B")
+        )
+
+        b.tvAltPrice.text = "现价：${FormatUtils.formatPrice(item.price)} USDT"
+        val s24 = if (item.change24hPct >= 0.0) "+" else ""
+        val s15 = if (item.change15mPct >= 0.0) "+" else ""
+        b.tvAltChange.text = "24h $s24${String.format("%.1f", item.change24hPct)}% · 15m $s15${String.format("%.1f", item.change15mPct)}%"
+        b.tvAltChange.setTextColor(Color.parseColor(if (item.change24hPct >= 0.0) "#0ECB81" else "#F6465D"))
+
+        b.tvAltTags.text = item.tags.joinToString("  ·  ")
+
+        if (item.strategy == AltStrategyType.PULLBACK && item.refStopLossPrice > 0.0 && item.refTargetHighPrice > 0.0) {
+            val upsidePct = ((item.refTargetHighPrice - item.price) / item.price) * 100.0
+            b.tvAltRefLevels.text =
+                "参考止损：${FormatUtils.formatPrice(item.refStopLossPrice)}  |  前高目标：${FormatUtils.formatPrice(item.refTargetHighPrice)} (+${String.format("%.1f", upsidePct)}%)"
+            b.tvAltRefLevels.visibility = View.VISIBLE
+        } else {
+            b.tvAltRefLevels.visibility = View.GONE
+        }
+
+        val fs = if (item.fundingRatePct >= 0.0) "+" else ""
+        b.tvAltFunding.text = "资费 $fs${String.format("%.3f", item.fundingRatePct)}% · 强弱 ${if (item.vsBtcPct >= 0) "+" else ""}${String.format("%.1f", item.vsBtcPct)}%"
+
+        b.btnAltChart.setOnClickListener { onOpenChart(item.symbol) }
+        b.btnAltAddAlert.setOnClickListener { onQuickAlert(item) }
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    class VH(val binding: ItemAltSignalBinding) : RecyclerView.ViewHolder(binding.root)
+}
+
+class AltReviewAdapter(
+    private val onOpenChart: (String) -> Unit
+) : RecyclerView.Adapter<AltReviewAdapter.VH>() {
+
+    private var items: List<AltSignalReview> = emptyList()
+
+    fun submit(list: List<AltSignalReview>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val b = ItemAltReviewBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(b)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        val b = holder.binding
+        b.tvRevStrategy.text = item.strategy.shortLabel
+        b.tvRevSymbol.text = item.symbol
+        b.tvRevScore.text = "${item.score}分"
+
+        val maxPct = item.maxGainPct
+        val curPct = item.lastGainPct
+        b.tvRevMaxGain.text = "最高 ${if (maxPct >= 0) "+" else ""}${String.format("%.2f", maxPct)}%"
+        b.tvRevMaxGain.setTextColor(Color.parseColor(if (maxPct >= 2.0) "#0ECB81" else "#F0B90B"))
+
+        val curSign = if (curPct >= 0) "+" else ""
+        b.tvRevPrices.text =
+            "信号价 ${FormatUtils.formatPrice(item.entryPrice)} → 现价 ${FormatUtils.formatPrice(item.lastPrice)} ($curSign${String.format("%.2f", curPct)}%)"
+        b.tvRevMeta.text = "${FormatUtils.formatTimeFull(item.createdAt)} · ${item.tagsSummary}"
+        b.root.setOnClickListener { onOpenChart(item.symbol) }
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    class VH(val binding: ItemAltReviewBinding) : RecyclerView.ViewHolder(binding.root)
 }

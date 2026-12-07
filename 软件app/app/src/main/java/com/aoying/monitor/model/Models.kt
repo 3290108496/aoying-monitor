@@ -207,3 +207,61 @@ data class MonitorRuntimeStatus(
     val traderError: String = "",
     val hasBinanceCookie: Boolean = false
 )
+
+enum class AltStrategyType(val label: String, val shortLabel: String) {
+    IGNITION("🚀 主升点火", "主升点火"),
+    PULLBACK("🧲 回踩接多", "回踩接多")
+}
+
+data class AltRadarConfig(
+    val enabled: Boolean = true,
+    val minVolume24hMillion: Double = 15.0,
+    val alertScoreThreshold: Int = 75,
+    val enableIgnition: Boolean = true,
+    val enablePullback: Boolean = true,
+    val pushAlertEnabled: Boolean = true
+)
+
+data class AltRadarSignal(
+    val symbol: String,
+    val strategy: AltStrategyType,
+    val score: Int,
+    val price: Double,
+    val change24hPct: Double,
+    val change15mPct: Double,
+    val oiChangePct: Double,
+    val volRatio: Double,
+    val fundingRatePct: Double,
+    val vsBtcPct: Double,
+    val pullbackFromHighPct: Double = 0.0,
+    val refStopLossPrice: Double = 0.0,
+    val refTargetHighPrice: Double = 0.0,
+    val tags: List<String> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class AltSignalReview(
+    val id: Long = System.currentTimeMillis(),
+    val symbol: String,
+    val strategy: AltStrategyType,
+    val score: Int,
+    val entryPrice: Double,
+    val maxHighPrice: Double,
+    val lastPrice: Double,
+    val tagsSummary: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val maxGainPct: Double
+        get() = if (entryPrice > 0.0) ((maxHighPrice - entryPrice) / entryPrice) * 100.0 else 0.0
+    val lastGainPct: Double
+        get() = if (entryPrice > 0.0) ((lastPrice - entryPrice) / entryPrice) * 100.0 else 0.0
+}
+
+data class AltRadarStatus(
+    val btc15mPct: Double = 0.0,
+    val btcRedLight: Boolean = false,
+    val lastScanAt: Long = 0L,
+    val scannedCount: Int = 0,
+    val scanning: Boolean = false,
+    val errorMsg: String = ""
+)

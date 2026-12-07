@@ -3,6 +3,10 @@ package com.aoying.monitor.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.aoying.monitor.model.AlertExchange
+import com.aoying.monitor.model.AltRadarConfig
+import com.aoying.monitor.model.AltRadarSignal
+import com.aoying.monitor.model.AltRadarStatus
+import com.aoying.monitor.model.AltSignalReview
 import com.aoying.monitor.model.AppSettings
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
@@ -72,6 +76,21 @@ class AppRepository private constructor(context: Context) {
 
     private val _runtimeStatus = MutableStateFlow(MonitorRuntimeStatus())
     val runtimeStatus: StateFlow<MonitorRuntimeStatus> = _runtimeStatus.asStateFlow()
+
+    // Altcoin Long Radar state
+    private val _altRadarConfig = MutableStateFlow(loadAltRadarConfig())
+    val altRadarConfig: StateFlow<AltRadarConfig> = _altRadarConfig.asStateFlow()
+
+    private val _altSignals = MutableStateFlow<List<AltRadarSignal>>(emptyList())
+    val altSignals: StateFlow<List<AltRadarSignal>> = _altSignals.asStateFlow()
+
+    private val _altReviews = MutableStateFlow(loadAltReviews())
+    val altReviews: StateFlow<List<AltSignalReview>> = _altReviews.asStateFlow()
+
+    private val _altRadarStatus = MutableStateFlow(AltRadarStatus())
+    val altRadarStatus: StateFlow<AltRadarStatus> = _altRadarStatus.asStateFlow()
+
+    private val reviewLock = Any()
 
     private val syncStateMap: MutableMap<String, TraderSyncState> = loadSyncStates().toMutableMap()
 
@@ -309,6 +328,56 @@ class AppRepository private constructor(context: Context) {
         _runtimeStatus.update(transform)
     }
 
+    fun updateAltRadarConfig(transform: (AltRadarConfig) -> AltRadarConfig) {
+        val next = transform(_altRadarConfig.value)
+        _altRadarConfig.value = next
+        prefs.edit().putString(KEY_ALT_RADAR_CFG, gson.toJson(next)).apply()
+    }
+
+    fun updateAltSignals(list: List<AltRadarSignal>) {
+        _altSignals.value = list
+    }
+
+    fun updateAltRadarStatus(transform: (AltRadarStatus) -> AltRadarStatus) {
+        _altRadarStatus.update(transform)
+    }
+
+    fun addAltSignalReview(review: AltSignalReview) {
+        synchronized(reviewLock) {
+            val next = (listOf(review) + _altReviews.value).take(MAX_ALT_REVIEWS)
+            _altReviews.value = next
+            prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
+        }
+    }
+
+    fun updateAltReviewsWithPrices(priceMap: Map<String, Double>) {
+        if (priceMap.isEmpty()) return
+        synchronized(reviewLock) {
+            val current = _altReviews.value
+            if (current.isEmpty()) return
+            var changed = false
+            val updated = current.map { r ->
+                val p = priceMap[r.symbol] ?: return@map r
+                val newHigh = maxOf(r.maxHighPrice, p)
+                if (newHigh != r.maxHighPrice || p != r.lastPrice) {
+                    changed = true
+                    r.copy(maxHighPrice = newHigh, lastPrice = p)
+                } else r
+            }
+            if (changed) {
+                _altReviews.value = updated
+                prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(updated)).apply()
+            }
+        }
+    }
+
+    fun clearAltReviews() {
+        synchronized(reviewLock) {
+            _altReviews.value = emptyList()
+            prefs.edit().putString(KEY_ALT_REVIEWS, "[]").apply()
+        }
+    }
+
     private fun loadSettings(): AppSettings {
         val raw = prefs.getString(KEY_SETTINGS, null) ?: return AppSettings()
         return runCatching {
@@ -442,6 +511,19 @@ class AppRepository private constructor(context: Context) {
         prefs.edit().putString(KEY_MESSAGES, gson.toJson(list)).apply()
     }
 
+    private fun loadAltRadarConfig(): AltRadarConfig {
+        val raw = prefs.getString(KEY_ALT_RADAR_CFG, null) ?: return AltRadarConfig()
+        return runCatching { gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig() }
+            .getOrDefault(AltRadarConfig())
+    }
+
+    private fun loadAltReviews(): List<AltSignalReview> {
+        val raw = prefs.getString(KEY_ALT_REVIEWS, null) ?: return emptyList()
+        val type = object : TypeToken<List<AltSignalReview>>() {}.type
+        return runCatching { gson.fromJson<List<AltSignalReview>>(raw, type) ?: emptyList() }
+            .getOrDefault(emptyList())
+    }
+
     companion object {
         private const val PREFS_NAME = "aoying_monitor_prefs"
         private const val KEY_SETTINGS = "settings"
@@ -454,9 +536,12 @@ class AppRepository private constructor(context: Context) {
         private const val KEY_TRADER_CLEAR_TS = "trader_pnl_clear_ts_v1"
         private const val KEY_MESSAGES = "local_messages"
         private const val KEY_QUICK_COINS = "quick_coins"
+        private const val KEY_ALT_RADAR_CFG = "alt_radar_config_v1"
+        private const val KEY_ALT_REVIEWS = "alt_radar_reviews_v1"
         private const val MAX_MESSAGES = 200
         private const val MAX_RECENT_ORDERS = 80
         private const val MAX_PNL_ORDERS = 1000
+        private const val MAX_ALT_REVIEWS = 100
 
         val DEFAULT_QUICK_COINS = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "PEPEUSDT")
 

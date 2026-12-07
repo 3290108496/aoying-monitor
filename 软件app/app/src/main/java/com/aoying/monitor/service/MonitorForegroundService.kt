@@ -17,6 +17,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.license.LicenseManager
+import com.aoying.monitor.network.AltcoinRadarEngine
 import com.aoying.monitor.network.BinanceCopyTradeEngine
 import com.aoying.monitor.network.BinancePriceWsClient
 import kotlinx.coroutines.CoroutineScope
@@ -35,10 +36,12 @@ class MonitorForegroundService : Service() {
     private lateinit var repo: AppRepository
     private lateinit var priceWsClient: BinancePriceWsClient
     private lateinit var copyTradeEngine: BinanceCopyTradeEngine
+    private lateinit var altRadarEngine: AltcoinRadarEngine
     private var traderLoopJob: Job? = null
     private var notifRefreshJob: Job? = null
     private var licenseGuardJob: Job? = null
     private var wakeLockRenewJob: Job? = null
+    private var altRadarLoopJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var volumeReceiverRegistered = false
@@ -64,6 +67,7 @@ class MonitorForegroundService : Service() {
         repo = AppRepository.getInstance(this)
         priceWsClient = BinancePriceWsClient(this, repo, serviceScope)
         copyTradeEngine = BinanceCopyTradeEngine(this, repo, serviceScope)
+        altRadarEngine = AltcoinRadarEngine(this, repo)
 
         runCatching {
             val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
@@ -95,6 +99,15 @@ class MonitorForegroundService : Service() {
                 serviceScope.launch {
                     if (LicenseManager.isCurrentlyValid()) {
                         runSinglePollRound(forcePositions = true)
+                    }
+                }
+                return START_STICKY
+            }
+            ACTION_SCAN_ALT_RADAR_NOW -> {
+                ensureForeground()
+                serviceScope.launch {
+                    if (LicenseManager.isCurrentlyValid()) {
+                        altRadarEngine.scanOnce(manualTrigger = true)
                     }
                 }
                 return START_STICKY
@@ -194,6 +207,18 @@ class MonitorForegroundService : Service() {
                 while (isActive) {
                     delay(50_000L)
                     runCatching { wakeLock?.acquire(60_000L) }
+                }
+            }
+        }
+
+        if (altRadarLoopJob == null || altRadarLoopJob?.isActive != true) {
+            altRadarLoopJob = serviceScope.launch {
+                delay(4_000L)
+                while (isActive) {
+                    if (repo.settings.value.monitoringEnabled && repo.altRadarConfig.value.enabled) {
+                        altRadarEngine.scanOnce(manualTrigger = false)
+                    }
+                    delay(60_000L)
                 }
             }
         }
@@ -305,6 +330,7 @@ class MonitorForegroundService : Service() {
         cancelTraderAlarm()
         licenseGuardJob?.cancel()
         wakeLockRenewJob?.cancel()
+        altRadarLoopJob?.cancel()
         traderLoopJob?.cancel()
         notifRefreshJob?.cancel()
         priceWsClient.stop()
@@ -340,6 +366,7 @@ class MonitorForegroundService : Service() {
         const val ACTION_STOP = "com.aoying.monitor.ACTION_STOP"
         const val ACTION_POLL_TRADERS_NOW = "com.aoying.monitor.ACTION_POLL_TRADERS_NOW"
         const val ACTION_ALARM_TICK = "com.aoying.monitor.ACTION_ALARM_TICK"
+        const val ACTION_SCAN_ALT_RADAR_NOW = "com.aoying.monitor.ACTION_SCAN_ALT_RADAR_NOW"
 
         fun start(context: Context) {
             val intent = Intent(context, MonitorForegroundService::class.java).apply {
@@ -365,6 +392,13 @@ class MonitorForegroundService : Service() {
         fun triggerAlarmTick(context: Context) {
             val intent = Intent(context, MonitorForegroundService::class.java).apply {
                 action = ACTION_ALARM_TICK
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun scanAltRadarNow(context: Context) {
+            val intent = Intent(context, MonitorForegroundService::class.java).apply {
+                action = ACTION_SCAN_ALT_RADAR_NOW
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }

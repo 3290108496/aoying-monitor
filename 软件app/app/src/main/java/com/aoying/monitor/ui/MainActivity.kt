@@ -48,12 +48,14 @@ import com.aoying.monitor.databinding.DialogAddTraderBinding
 import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.model.AlertCondition
 import com.aoying.monitor.model.AlertExchange
+import com.aoying.monitor.model.AltStrategyType
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.PriceAlert
 import com.aoying.monitor.model.RepeatMode
 import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderNotifyMode
+import com.aoying.monitor.network.AltcoinRadarEngine
 import com.aoying.monitor.network.BinancePriceWsClient
 import com.aoying.monitor.service.AlertNotifier
 import com.aoying.monitor.service.MonitorForegroundService
@@ -71,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repo: AppRepository
 
     private lateinit var alertAdapter: PriceAlertAdapter
+    private lateinit var altSignalAdapter: AltSignalAdapter
+    private lateinit var altReviewAdapter: AltReviewAdapter
     private lateinit var orderAdapter: TraderOrderAdapter
     private lateinit var messageAdapter: LocalMessageAdapter
 
@@ -78,6 +82,8 @@ class MainActivity : AppCompatActivity() {
     private var currentSymbol = "BTCUSDT"
     private var currentCgMode = "tv" // "tv" (Legend) | "heatmap" | "overview"
     private var currentMsgFilter = "all"
+    private var currentAlertsSubTab = "price" // "price" | "radar"
+    private var currentRadarFilter = "all" // "all" | "ignition" | "pullback" | "review"
     private var activeTabId = R.id.nav_chart
 
     // Floating window state on 看盘 / 老大 tab
@@ -979,6 +985,205 @@ class MainActivity : AppCompatActivity() {
         binding.btnCoinModeOnly.setOnClickListener { setCoinAlertMode(CoinNotifyMode.NOTIFY_ONLY) }
         binding.btnCoinModeOnce.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_ONCE) }
         binding.btnCoinMode2Min.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_2MIN) }
+
+        // Dual sub-tab: 点位盯盘 vs 山寨猎庄
+        binding.btnAlertsSubPrice.setOnClickListener { setAlertsSubTab("price") }
+        binding.btnAlertsSubRadar.setOnClickListener { setAlertsSubTab("radar") }
+
+        altSignalAdapter = AltSignalAdapter(
+            onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
+            onQuickAlert = { sig -> showAlertEditorDialog(editAlert = null, defaultSymbol = sig.symbol) }
+        )
+        binding.rvAltSignals.layoutManager = LinearLayoutManager(this)
+        binding.rvAltSignals.adapter = altSignalAdapter
+
+        altReviewAdapter = AltReviewAdapter(
+            onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") }
+        )
+        binding.rvAltReviews.layoutManager = LinearLayoutManager(this)
+        binding.rvAltReviews.adapter = altReviewAdapter
+
+        binding.btnRadarFilterAll.setOnClickListener { setRadarFilter("all") }
+        binding.btnRadarFilterIgnition.setOnClickListener { setRadarFilter("ignition") }
+        binding.btnRadarFilterPullback.setOnClickListener { setRadarFilter("pullback") }
+        binding.btnRadarFilterReview.setOnClickListener { setRadarFilter("review") }
+
+        binding.btnRadarScanNow.setOnClickListener {
+            binding.btnRadarScanNow.isEnabled = false
+            binding.btnRadarScanNow.text = "扫描中..."
+            lifecycleScope.launch {
+                val res = AltcoinRadarEngine(this@MainActivity, repo).scanOnce(manualTrigger = true)
+                binding.btnRadarScanNow.isEnabled = true
+                binding.btnRadarScanNow.text = "🔄 立即扫描"
+                res.onSuccess { list ->
+                    Toast.makeText(this@MainActivity, "✅ 扫描完成，命中 ${list.size} 个潜力山寨", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@MainActivity, "扫描失败：${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        binding.btnRadarConfig.setOnClickListener { showAltRadarConfigDialog() }
+
+        binding.btnClearRadarReviews.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("清空复盘记录")
+                .setMessage("确认清空全部历史高分信号复盘记录？")
+                .setPositiveButton("清空") { _, _ ->
+                    repo.clearAltReviews()
+                    Toast.makeText(this, "已清空复盘记录", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("取消", null)
+                .show()
+        }
+
+        setAlertsSubTab("price")
+        setRadarFilter("all")
+    }
+
+    private fun setAlertsSubTab(sub: String) {
+        currentAlertsSubTab = sub
+        val isPrice = sub == "price"
+        binding.alertsPricePanel.visibility = if (isPrice) View.VISIBLE else View.GONE
+        binding.alertsRadarPanel.visibility = if (isPrice) View.GONE else View.VISIBLE
+        binding.btnNewAlert.visibility = if (isPrice) View.VISIBLE else View.GONE
+        binding.btnRadarConfig.visibility = if (isPrice) View.GONE else View.VISIBLE
+
+        binding.btnAlertsSubPrice.setBackgroundResource(if (isPrice) R.drawable.bg_chip_active else R.drawable.bg_chip)
+        binding.btnAlertsSubPrice.setTextColor(Color.parseColor(if (isPrice) "#F0B90B" else "#8A9BB5"))
+        binding.btnAlertsSubRadar.setBackgroundResource(if (!isPrice) R.drawable.bg_chip_active else R.drawable.bg_chip)
+        binding.btnAlertsSubRadar.setTextColor(Color.parseColor(if (!isPrice) "#F0B90B" else "#8A9BB5"))
+
+        if (!isPrice && repo.altRadarStatus.value.lastScanAt == 0L && !repo.altRadarStatus.value.scanning) {
+            MonitorForegroundService.scanAltRadarNow(this)
+        }
+    }
+
+    private fun setRadarFilter(filter: String) {
+        currentRadarFilter = filter
+        fun style(btn: TextView, active: Boolean) {
+            btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
+        }
+        style(binding.btnRadarFilterAll, filter == "all")
+        style(binding.btnRadarFilterIgnition, filter == "ignition")
+        style(binding.btnRadarFilterPullback, filter == "pullback")
+        style(binding.btnRadarFilterReview, filter == "review")
+        renderAltRadarLists()
+    }
+
+    private fun renderAltRadarLists() {
+        val isReview = currentRadarFilter == "review"
+        binding.radarReviewHeader.visibility = if (isReview) View.VISIBLE else View.GONE
+        binding.rvAltReviews.visibility = if (isReview) View.VISIBLE else View.GONE
+        binding.rvAltSignals.visibility = if (isReview) View.GONE else View.VISIBLE
+
+        if (isReview) {
+            val reviews = repo.altReviews.value
+            val winCnt = reviews.count { it.maxGainPct >= 2.0 }
+            val winRate = if (reviews.isNotEmpty()) String.format(Locale.US, "%.1f%%", (winCnt * 100.0) / reviews.size) else "--"
+            val avgMax = if (reviews.isNotEmpty()) String.format(Locale.US, "+%.2f%%", reviews.map { it.maxGainPct }.average()) else "--"
+            binding.tvRadarReviewSummary.text = "共 ${reviews.size} 条高分信号 · 胜率(≥2%) $winRate · 均最高 $avgMax"
+            altReviewAdapter.submit(reviews)
+            binding.tvRadarEmpty.text = "暂无高分信号复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号时会自动入库追踪"
+            binding.tvRadarEmpty.visibility = if (reviews.isEmpty()) View.VISIBLE else View.GONE
+        } else {
+            val all = repo.altSignals.value
+            val filtered = when (currentRadarFilter) {
+                "ignition" -> all.filter { it.strategy == AltStrategyType.IGNITION }
+                "pullback" -> all.filter { it.strategy == AltStrategyType.PULLBACK }
+                else -> all
+            }
+            altSignalAdapter.submit(filtered)
+            binding.tvRadarEmpty.text = "暂未扫描到 ≥60 分的强潜力山寨币\n点右上角「🔄 立即扫描」或在「⚙️ 参数」调整阈值"
+            binding.tvRadarEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun showAltRadarConfigDialog() {
+        val cfg = repo.altRadarConfig.value
+        val dp = resources.displayMetrics.density
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (8 * dp).toInt())
+        }
+
+        fun makeSwitchRow(title: String, checked: Boolean): Pair<LinearLayout, MaterialSwitch> {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (6 * dp).toInt() }
+            }
+            val tv = TextView(this).apply {
+                text = title
+                setTextColor(Color.parseColor("#E6EDF7"))
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val sw = MaterialSwitch(this).apply { isChecked = checked }
+            row.addView(tv)
+            row.addView(sw)
+            return row to sw
+        }
+
+        val (r1, swEnabled) = makeSwitchRow("开启后台每60秒自动扫描", cfg.enabled)
+        val (r2, swIgn) = makeSwitchRow("策略①：🚀 主升点火（OI+抗跌突破）", cfg.enableIgnition)
+        val (r3, swPull) = makeSwitchRow("策略②：🧲 强币回踩接多（缩量锁仓）", cfg.enablePullback)
+        val (r4, swPush) = makeSwitchRow("高分信号触发手机通知与震动", cfg.pushAlertEnabled)
+        root.addView(r1)
+        root.addView(r2)
+        root.addView(r3)
+        root.addView(r4)
+
+        val lblVol = TextView(this).apply {
+            text = "最低24h成交额门槛（百万 USDT，防土狗死币）"
+            setTextColor(Color.parseColor("#8A9BB5"))
+            textSize = 11.5f
+        }
+        val etVol = EditText(this).apply {
+            setText(String.format(Locale.US, "%.0f", cfg.minVolume24hMillion))
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setTextColor(Color.WHITE)
+        }
+        val lblScore = TextView(this).apply {
+            text = "触发震动报警的最低分数线（60~95，默认 75）"
+            setTextColor(Color.parseColor("#8A9BB5"))
+            textSize = 11.5f
+        }
+        val etScore = EditText(this).apply {
+            setText(cfg.alertScoreThreshold.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+        }
+        root.addView(lblVol)
+        root.addView(etVol)
+        root.addView(lblScore)
+        root.addView(etScore)
+
+        AlertDialog.Builder(this)
+            .setTitle("⚙️ 山寨猎庄雷达参数")
+            .setView(root)
+            .setPositiveButton("保存并立即扫描") { _, _ ->
+                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 15.0).coerceIn(1.0, 500.0)
+                val score = (etScore.text.toString().trim().toIntOrNull() ?: 75).coerceIn(60, 95)
+                repo.updateAltRadarConfig {
+                    it.copy(
+                        enabled = swEnabled.isChecked,
+                        enableIgnition = swIgn.isChecked,
+                        enablePullback = swPull.isChecked,
+                        pushAlertEnabled = swPush.isChecked,
+                        minVolume24hMillion = vol,
+                        alertScoreThreshold = score
+                    )
+                }
+                MonitorForegroundService.scanAltRadarNow(this)
+                Toast.makeText(this, "参数已保存，正在按新阈值扫描...", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun showAlertEditorDialog(editAlert: PriceAlert? = null, defaultSymbol: String = currentSymbol) {
@@ -1941,6 +2146,40 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     repo.exchangeTickers.collect { exMap ->
                         alertAdapter.submit(repo.alerts.value, exMap)
+                    }
+                }
+
+                launch {
+                    repo.altSignals.collect {
+                        renderAltRadarLists()
+                    }
+                }
+
+                launch {
+                    repo.altReviews.collect {
+                        if (currentRadarFilter == "review") renderAltRadarLists()
+                    }
+                }
+
+                launch {
+                    repo.altRadarStatus.collect { st ->
+                        val btcSign = if (st.btc15mPct >= 0.0) "+" else ""
+                        if (st.btcRedLight) {
+                            binding.tvRadarBtcLight.text =
+                                "🔴 BTC 急跌红灯 (${btcSign}${String.format(Locale.US, "%.2f", st.btc15mPct)}%) · 已暂停普通主升"
+                            binding.tvRadarBtcLight.setTextColor(Color.parseColor("#F6465D"))
+                        } else {
+                            binding.tvRadarBtcLight.text =
+                                "🟢 大盘正常 · BTC 15m ${btcSign}${String.format(Locale.US, "%.2f", st.btc15mPct)}%"
+                            binding.tvRadarBtcLight.setTextColor(Color.parseColor("#0ECB81"))
+                        }
+                        val cfg = repo.altRadarConfig.value
+                        val timeTxt = if (st.lastScanAt > 0L) "更新 ${FormatUtils.formatTimeShort(st.lastScanAt)}" else "等待首次扫描"
+                        binding.tvRadarScanMeta.text = when {
+                            st.scanning -> "正在全市场两阶段扫描（K线 + OI）..."
+                            st.errorMsg.isNotBlank() -> "扫描异常：${st.errorMsg}"
+                            else -> "已筛 ${st.scannedCount} 活跃币 · 报警≥${cfg.alertScoreThreshold}分 · $timeTxt"
+                        }
                     }
                 }
 

@@ -212,7 +212,7 @@
             </FrameLayout>
         </LinearLayout>
 
-        <!-- ==================== TAB 2: PRICE ALERTS ==================== -->
+        <!-- ==================== TAB 2: PRICE ALERTS + ALTCOIN LONG RADAR ==================== -->
         <LinearLayout
             android:id="@+id/tabAlerts"
             android:layout_width="match_parent"
@@ -226,16 +226,38 @@
                 android:background="@color/bg_header"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
+                android:paddingHorizontal="12dp">
+
+                <!-- Dual Sub-Tab Switcher (Scheme A) -->
+                <TextView
+                    android:id="@+id/btnAlertsSubPrice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_chip_active"
+                    android:gravity="center"
+                    android:paddingHorizontal="11dp"
+                    android:text="🎯 点位盯盘"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="价格点位盯盘"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
+                    android:id="@+id/btnAlertsSubRadar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:paddingHorizontal="11dp"
+                    android:text="🚀 山寨猎庄"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp"
                     android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <TextView
                     android:id="@+id/btnNewAlert"
@@ -243,12 +265,34 @@
                     android:layout_height="32dp"
                     android:background="@drawable/bg_btn_amber"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
+                    android:paddingHorizontal="11dp"
                     android:text="+ 新建点位"
                     android:textColor="#111827"
                     android:textSize="12sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnRadarConfig"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:paddingHorizontal="10dp"
+                    android:text="⚙️ 参数"
+                    android:textColor="@color/accent_amber"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
+
+            <!-- Sub-Page 1: Original Price Alerts Panel -->
+            <LinearLayout
+                android:id="@+id/alertsPricePanel"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="visible">
 
             <!-- Service Status & 3-Way Coin Notify Mode Banner -->
             <LinearLayout
@@ -368,6 +412,187 @@
                 android:clipToPadding="false"
                 android:paddingHorizontal="12dp"
                 android:paddingBottom="12dp" />
+            </LinearLayout>
+
+            <!-- Sub-Page 2: Altcoin Long Radar Panel (主升点火 + 回踩接多 + 胜率复盘) -->
+            <LinearLayout
+                android:id="@+id/alertsRadarPanel"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- BTC Market Light + Scan Now Bar -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_overlay_bar"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="10dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvRadarBtcLight"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🟢 大盘正常 · BTC 15m +0.00%"
+                            android:textColor="@color/accent_green"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvRadarScanMeta"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="每60秒全市场漏斗扫描 · 报警线 ≥75分"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnRadarScanNow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="30dp"
+                        android:background="@drawable/bg_btn_amber"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:text="🔄 立即扫描"
+                        android:textColor="#111827"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Radar Category Chips -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/btnRadarFilterAll"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_chip_active"
+                        android:gravity="center"
+                        android:paddingHorizontal="10dp"
+                        android:text="全部"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/btnRadarFilterIgnition"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="🚀 主升点火"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/btnRadarFilterPullback"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="🧲 回踩接多"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/btnRadarFilterReview"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="📊 胜率复盘"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Review Summary Strip (visible only in 胜率复盘 sub-filter) -->
+                <LinearLayout
+                    android:id="@+id/radarReviewHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvRadarReviewSummary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="共 0 条高分信号 · 胜率 --"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/btnClearRadarReviews"
+                        android:layout_width="wrap_content"
+                        android:layout_height="26dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:paddingHorizontal="8dp"
+                        android:text="清空复盘"
+                        android:textColor="#FCA5A5"
+                        android:textSize="10.5sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvRadarEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="32dp"
+                    android:text="暂未扫描到 ≥60 分的强潜力山寨币\n点右上角「🔄 立即扫描」或在「⚙️ 参数」调整筛选阈值"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvAltSignals"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="12dp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvAltReviews"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="12dp"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- ==================== TAB 3: AOYING COPY TRADING ==================== -->
