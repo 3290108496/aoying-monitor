@@ -17,8 +17,8 @@ android {
         applicationId = "com.aoying.monitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "1.5.2"
+        versionCode = 22
+        versionName = "1.5.3"
 
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"$expectedCertSha256\"")
     }

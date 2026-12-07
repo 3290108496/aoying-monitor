@@ -126,8 +126,8 @@ class AltcoinRadarEngine(
                     t.price > 0.0
             }
 
-            // Pick Top candidates for Stage 2 deep analysis (max 10 coins -> zero 429 risk)
-            val ignitionCandidates = if (cfg.enableIgnition) {
+            // Pick Top 10 candidates for Stage 2 deep analysis (主升点火专属，零 429 风险)
+            val uniqueCandidates = if (cfg.enableIgnition) {
                 eligible.filter { it.chg24hPct in -5.0..22.0 }
                     .sortedByDescending { t ->
                         val nearHighBonus = if (t.high24h > 0.0) (t.price / t.high24h) * 20.0 else 0.0
@@ -136,24 +136,8 @@ class AltcoinRadarEngine(
                         val momentum = t.chg24hPct.coerceIn(-2.0, 18.0) * 0.9
                         nearHighBonus + negFundBonus + volScore + momentum
                     }
-                    .take(6)
+                    .take(10)
             } else emptyList()
-
-            val pullbackCandidates = if (cfg.enablePullback) {
-                eligible.filter { t ->
-                    val dd = if (t.high24h > 0.0) ((t.high24h - t.price) / t.high24h) * 100.0 else 0.0
-                    t.chg24hPct in 5.0..40.0 && dd in 2.0..15.0
-                }.sortedByDescending { t ->
-                    val dd = ((t.high24h - t.price) / t.high24h) * 100.0
-                    val ddFit = 12.0 - abs(dd - 6.0) * 1.4
-                    val volScore = ln(t.quoteVol24h / 1_000_000.0 + 1.0) * 4.0
-                    ddFit + volScore
-                }.take(6)
-            } else emptyList()
-
-            val uniqueCandidates = (ignitionCandidates + pullbackCandidates)
-                .distinctBy { it.symbol }
-                .take(10)
 
             val signals = mutableListOf<AltRadarSignal>()
             val now = System.currentTimeMillis()
@@ -187,19 +171,11 @@ class AltcoinRadarEngine(
                 val structure = analyzeStructure(item.price, candles1h, candles15m)
                 val liqAnalysis = analyzeLiquidationClusters(item.price, candles1h, candles15m, fundingPct)
 
-                // Strategy 1: 🚀 主升点火
+                // Strategy: 🚀 主升点火（含支撑/压力 + 500档流动性池 + 爆仓热力）
                 if (cfg.enableIgnition && item.chg24hPct in -5.0..22.0) {
                     evaluateIgnition(
                         item, curCandle, cur15mPct, oi15mPct, volRatio, fundingPct, vsBtcPct,
                         takerBuyPct, depthSnap, liqAnalysis, structure, now
-                    )?.let { signals.add(it) }
-                }
-
-                // Strategy 2: 🧲 强币回踩接多（支撑/压力 + 500档流动性池 + 爆仓热力 + 盈亏比≥1.8）
-                if (cfg.enablePullback && item.chg24hPct in 5.0..40.0) {
-                    evaluatePullback(
-                        item, candles15m, curCandle, prevCandle, cur15mPct, oi1hPct, volRatio,
-                        fundingPct, vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, now
                     )?.let { signals.add(it) }
                 }
             }

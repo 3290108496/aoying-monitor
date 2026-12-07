@@ -85,7 +85,7 @@ class MainActivity : AppCompatActivity() {
     private var currentCgMode = "tv" // "tv" (Legend) | "heatmap" | "overview"
     private var currentMsgFilter = "all"
     private var currentAlertsSubTab = "price" // "price" | "radar" | "surge"
-    private var currentRadarFilter = "all" // "all" | "ignition" | "pullback" | "review"
+    private var currentRadarFilter = "ignition" // "ignition" | "review"
     private var activeTabId = R.id.nav_chart
     private var syncingRadarSwitch = false
     private var syncingSurgeSwitch = false
@@ -1034,14 +1034,6 @@ class MainActivity : AppCompatActivity() {
             repo.updateAltRadarConfig { it.copy(ignitionVibrateEnabled = false) }
             Toast.makeText(this, "🚀 主升点火：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
         }
-        binding.btnPullModeVibrate.setOnClickListener {
-            repo.updateAltRadarConfig { it.copy(pullbackVibrateEnabled = true) }
-            Toast.makeText(this, "🧲 回踩接多：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
-        }
-        binding.btnPullModeOnly.setOnClickListener {
-            repo.updateAltRadarConfig { it.copy(pullbackVibrateEnabled = false) }
-            Toast.makeText(this, "🧲 回踩接多：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
-        }
 
         // 涨幅异动：一键开关 + 提醒方式 2选1（通知+震动1次 / 仅通知）
         binding.switchAltSurgeEnabled.setOnCheckedChangeListener { _, isChecked ->
@@ -1084,9 +1076,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "已打开 CoinGlass 合约全览原榜", Toast.LENGTH_SHORT).show()
         }
 
-        binding.btnRadarFilterAll.setOnClickListener { setRadarFilter("all") }
         binding.btnRadarFilterIgnition.setOnClickListener { setRadarFilter("ignition") }
-        binding.btnRadarFilterPullback.setOnClickListener { setRadarFilter("pullback") }
         binding.btnRadarFilterReview.setOnClickListener { setRadarFilter("review") }
 
         binding.btnRadarScanNow.setOnClickListener {
@@ -1125,7 +1115,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setAlertsSubTab("price")
-        setRadarFilter("all")
+        setRadarFilter("ignition")
     }
 
     private fun setAlertsSubTab(sub: String) {
@@ -1161,9 +1151,7 @@ class MainActivity : AppCompatActivity() {
             btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
             btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
         }
-        style(binding.btnRadarFilterAll, filter == "all")
-        style(binding.btnRadarFilterIgnition, filter == "ignition")
-        style(binding.btnRadarFilterPullback, filter == "pullback")
+        style(binding.btnRadarFilterIgnition, filter != "review")
         style(binding.btnRadarFilterReview, filter == "review")
         renderAltRadarLists()
     }
@@ -1226,13 +1214,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         val (r1, swEnabled) = makeSwitchRow("开启山寨猎庄实时扫描", cfg.enabled)
-        val (r2, swIgn) = makeSwitchRow("策略①：🚀 主升点火（OI+抗跌突破）", cfg.enableIgnition)
-        val (r3, swPull) = makeSwitchRow("策略②：🧲 强币回踩接多（缩量锁仓）", cfg.enablePullback)
+        val (r2, swIgn) = makeSwitchRow("策略：🚀 主升点火（OI+抗跌突破+流动性）", cfg.enableIgnition)
         val (r4, swPush) = makeSwitchRow("高分信号触发通知（震动2次/仅通知在面板选）", cfg.pushAlertEnabled)
-        val (r5, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m 急跌自动静音主升）", cfg.btcRedLightFilter)
+        val (r5, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m 急跌自动静音）", cfg.btcRedLightFilter)
         root.addView(r1)
         root.addView(r2)
-        root.addView(r3)
         root.addView(r4)
         root.addView(r5)
 
@@ -1284,7 +1270,7 @@ class MainActivity : AppCompatActivity() {
                     it.copy(
                         enabled = swEnabled.isChecked,
                         enableIgnition = swIgn.isChecked,
-                        enablePullback = swPull.isChecked,
+                        enablePullback = false,
                         pushAlertEnabled = swPush.isChecked,
                         btcRedLightFilter = swRed.isChecked,
                         minVolume24hMillion = vol,
@@ -2388,11 +2374,6 @@ class MainActivity : AppCompatActivity() {
                         binding.btnIgnModeVibrate.setTextColor(Color.parseColor(if (cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
                         binding.btnIgnModeOnly.setBackgroundResource(if (!cfg.ignitionVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
                         binding.btnIgnModeOnly.setTextColor(Color.parseColor(if (!cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
-
-                        binding.btnPullModeVibrate.setBackgroundResource(if (cfg.pullbackVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnPullModeVibrate.setTextColor(Color.parseColor(if (cfg.pullbackVibrateEnabled) "#F0B90B" else "#8A9BB5"))
-                        binding.btnPullModeOnly.setBackgroundResource(if (!cfg.pullbackVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnPullModeOnly.setTextColor(Color.parseColor(if (!cfg.pullbackVibrateEnabled) "#F0B90B" else "#8A9BB5"))
 
                         if (!cfg.enabled) {
                             binding.tvRadarScanMeta.text = "已关闭自动检测 · 点右上开关一键恢复"
