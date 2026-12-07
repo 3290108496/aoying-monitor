@@ -379,6 +379,7 @@ class TraderPnlCycleAdapter(
 
 class AltSignalAdapter(
     private val onOpenChart: (String) -> Unit,
+    private val onOpenHeatmap: (String) -> Unit,
     private val onQuickAlert: (AltRadarSignal) -> Unit
 ) : RecyclerView.Adapter<AltSignalAdapter.VH>() {
 
@@ -415,7 +416,17 @@ class AltSignalAdapter(
 
         b.tvAltTags.text = item.tags.joinToString("  ·  ")
 
-        if (item.strategy == AltStrategyType.PULLBACK && item.refStopLossPrice > 0.0 && item.refTargetHighPrice > 0.0) {
+        if (item.supportPrice > 0.0 && item.resistancePrice > 0.0) {
+            val rrPart = if (item.riskRewardRatio > 0.0) {
+                "  |  盈亏比 1:${String.format(java.util.Locale.US, "%.1f", item.riskRewardRatio)}"
+            } else ""
+            val slPart = if (item.refStopLossPrice > 0.0) {
+                "\n止损：${FormatUtils.formatPrice(item.refStopLossPrice)}$rrPart"
+            } else rrPart
+            b.tvAltRefLevels.text =
+                "支撑：${FormatUtils.formatPrice(item.supportPrice)}(${item.supportLabel})  |  压力：${FormatUtils.formatPrice(item.resistancePrice)}(${item.resistanceLabel})$slPart"
+            b.tvAltRefLevels.visibility = View.VISIBLE
+        } else if (item.strategy == AltStrategyType.PULLBACK && item.refStopLossPrice > 0.0 && item.refTargetHighPrice > 0.0) {
             val upsidePct = ((item.refTargetHighPrice - item.price) / item.price) * 100.0
             b.tvAltRefLevels.text =
                 "参考止损：${FormatUtils.formatPrice(item.refStopLossPrice)}  |  前高目标：${FormatUtils.formatPrice(item.refTargetHighPrice)} (+${String.format("%.1f", upsidePct)}%)"
@@ -424,9 +435,24 @@ class AltSignalAdapter(
             b.tvAltRefLevels.visibility = View.GONE
         }
 
+        if (item.liquiditySummary.isNotBlank()) {
+            b.tvAltLiquidity.text = "🧱 盘口：${item.liquiditySummary}"
+            b.tvAltLiquidity.visibility = View.VISIBLE
+        } else {
+            b.tvAltLiquidity.visibility = View.GONE
+        }
+
+        if (item.liquidationSummary.isNotBlank()) {
+            b.tvAltLiquidation.text = "💥 爆仓：${item.liquidationSummary}"
+            b.tvAltLiquidation.visibility = View.VISIBLE
+        } else {
+            b.tvAltLiquidation.visibility = View.GONE
+        }
+
         val fs = if (item.fundingRatePct >= 0.0) "+" else ""
         b.tvAltFunding.text = "资费 $fs${String.format("%.3f", item.fundingRatePct)}% · 强弱 ${if (item.vsBtcPct >= 0) "+" else ""}${String.format("%.1f", item.vsBtcPct)}%"
 
+        b.btnAltHeatmap.setOnClickListener { onOpenHeatmap(item.symbol) }
         b.btnAltChart.setOnClickListener { onOpenChart(item.symbol) }
         b.btnAltAddAlert.setOnClickListener { onQuickAlert(item) }
     }

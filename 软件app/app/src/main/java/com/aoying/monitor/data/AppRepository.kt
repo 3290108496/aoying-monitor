@@ -542,8 +542,11 @@ class AppRepository private constructor(context: Context) {
         val raw = prefs.getString(KEY_ALT_RADAR_CFG, null) ?: return AltRadarConfig()
         return runCatching {
             val parsed = gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig()
+            val legacyVib = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true
             parsed.copy(
-                vibrateEnabled = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true,
+                vibrateEnabled = legacyVib,
+                ignitionVibrateEnabled = if (raw.contains("ignitionVibrateEnabled")) parsed.ignitionVibrateEnabled else legacyVib,
+                pullbackVibrateEnabled = if (raw.contains("pullbackVibrateEnabled")) parsed.pullbackVibrateEnabled else legacyVib,
                 cooldownMinutes = if (parsed.cooldownMinutes <= 0) 30 else parsed.cooldownMinutes,
                 btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true
             )

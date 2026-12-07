@@ -92,7 +92,7 @@
         android:textColor="#93C5FD"
         android:textSize="11.5sp" />
 
-    <!-- Row 4: Optional Pullback Reference Stop-Loss & High Target -->
+    <!-- Row 4: Support / Resistance / Stop-Loss / R:R -->
     <TextView
         android:id="@+id/tvAltRefLevels"
         android:layout_width="match_parent"
@@ -101,6 +101,28 @@
         android:text=""
         android:textColor="@color/accent_amber"
         android:textSize="11sp"
+        android:visibility="gone" />
+
+    <!-- Row 4b: 500-Level Orderbook Liquidity Pool + Taker Buy -->
+    <TextView
+        android:id="@+id/tvAltLiquidity"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:text=""
+        android:textColor="#34D399"
+        android:textSize="10.5sp"
+        android:visibility="gone" />
+
+    <!-- Row 4c: Estimated Liquidation Heatmap Clusters -->
+    <TextView
+        android:id="@+id/tvAltLiquidation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:text=""
+        android:textColor="#FDBA74"
+        android:textSize="10.5sp"
         android:visibility="gone" />
 
     <!-- Row 5: Quick Actions -->
@@ -118,30 +140,43 @@
             android:layout_weight="1"
             android:text="资费 0.010%"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
+            android:textSize="10.5sp" />
+
+        <TextView
+            android:id="@+id/btnAltHeatmap"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_chip"
+            android:gravity="center"
+            android:paddingHorizontal="7dp"
+            android:text="🔥 热力"
+            android:textColor="#FDBA74"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnAltChart"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="5dp"
             android:background="@drawable/bg_chip"
             android:gravity="center"
-            android:paddingHorizontal="10dp"
+            android:paddingHorizontal="8dp"
             android:text="看盘↗"
             android:textColor="#93C5FD"
-            android:textSize="11.5sp" />
+            android:textSize="10.5sp" />
 
         <TextView
             android:id="@+id/btnAltAddAlert"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_marginStart="6dp"
+            android:layout_height="26dp"
+            android:layout_marginStart="5dp"
             android:background="@drawable/bg_chip_active"
             android:gravity="center"
-            android:paddingHorizontal="10dp"
-            android:text="+ 设点位"
+            android:paddingHorizontal="8dp"
+            android:text="+ 点位"
             android:textColor="@color/accent_amber"
-            android:textSize="11.5sp"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

@@ -997,6 +997,7 @@ class MainActivity : AppCompatActivity() {
 
         altSignalAdapter = AltSignalAdapter(
             onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
+            onOpenHeatmap = { sym -> jumpToCoinGlass(sym, "heatmap") },
             onQuickAlert = { sig -> showAlertEditorDialog(editAlert = null, defaultSymbol = sig.symbol) }
         )
         binding.rvAltSignals.layoutManager = LinearLayoutManager(this)
@@ -1014,7 +1015,7 @@ class MainActivity : AppCompatActivity() {
         binding.rvAltSurge.layoutManager = LinearLayoutManager(this)
         binding.rvAltSurge.adapter = altSurgeAdapter
 
-        // 山寨猎庄：一键开关 + 提醒方式 2选1（通知+震动2次 / 仅通知）
+        // 山寨猎庄：一键开关 + 主升点火/回踩接多各自独立提醒方式 2选1
         binding.switchAltRadarEnabled.setOnCheckedChangeListener { _, isChecked ->
             if (syncingRadarSwitch) return@setOnCheckedChangeListener
             repo.updateAltRadarConfig { it.copy(enabled = isChecked) }
@@ -1025,13 +1026,21 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "⏸ 已关闭山寨猎庄检测", Toast.LENGTH_SHORT).show()
             }
         }
-        binding.btnRadarModeVibrate.setOnClickListener {
-            repo.updateAltRadarConfig { it.copy(vibrateEnabled = true) }
-            Toast.makeText(this, "山寨猎庄：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
+        binding.btnIgnModeVibrate.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(ignitionVibrateEnabled = true) }
+            Toast.makeText(this, "🚀 主升点火：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
         }
-        binding.btnRadarModeOnly.setOnClickListener {
-            repo.updateAltRadarConfig { it.copy(vibrateEnabled = false) }
-            Toast.makeText(this, "山寨猎庄：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        binding.btnIgnModeOnly.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(ignitionVibrateEnabled = false) }
+            Toast.makeText(this, "🚀 主升点火：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnPullModeVibrate.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(pullbackVibrateEnabled = true) }
+            Toast.makeText(this, "🧲 回踩接多：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnPullModeOnly.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(pullbackVibrateEnabled = false) }
+            Toast.makeText(this, "🧲 回踩接多：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
         }
 
         // 涨幅异动：一键开关 + 提醒方式 2选1（通知+震动1次 / 仅通知）
@@ -1086,7 +1095,7 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val res = AltcoinRadarEngine(this@MainActivity, repo).scanOnce(manualTrigger = true)
                 binding.btnRadarScanNow.isEnabled = true
-                binding.btnRadarScanNow.text = "🔄 立即扫描"
+                binding.btnRadarScanNow.text = "🔄 扫描"
                 res.onSuccess { list ->
                     Toast.makeText(this@MainActivity, "✅ 扫描完成，命中 ${list.size} 个潜力山寨", Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
@@ -1984,7 +1993,10 @@ class MainActivity : AppCompatActivity() {
         val all = repo.messages.value
         val filtered = when (currentMsgFilter) {
             "all" -> all
-            "price" -> all.filter { it.type == "price" || it.type == "alt_radar" || it.type == "alt_surge" }
+            "price" -> all.filter {
+                it.type == "price" || it.type == "alt_radar" ||
+                    it.type == "alt_ignition" || it.type == "alt_pullback" || it.type == "alt_surge"
+            }
             else -> all.filter { it.type == currentMsgFilter }
         }
         messageAdapter.submit(filtered)
@@ -2372,10 +2384,15 @@ class MainActivity : AppCompatActivity() {
                         binding.switchAltRadarEnabled.isChecked = cfg.enabled
                         syncingRadarSwitch = false
 
-                        binding.btnRadarModeVibrate.setBackgroundResource(if (cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnRadarModeVibrate.setTextColor(Color.parseColor(if (cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
-                        binding.btnRadarModeOnly.setBackgroundResource(if (!cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnRadarModeOnly.setTextColor(Color.parseColor(if (!cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        binding.btnIgnModeVibrate.setBackgroundResource(if (cfg.ignitionVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnIgnModeVibrate.setTextColor(Color.parseColor(if (cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        binding.btnIgnModeOnly.setBackgroundResource(if (!cfg.ignitionVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnIgnModeOnly.setTextColor(Color.parseColor(if (!cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
+
+                        binding.btnPullModeVibrate.setBackgroundResource(if (cfg.pullbackVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnPullModeVibrate.setTextColor(Color.parseColor(if (cfg.pullbackVibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        binding.btnPullModeOnly.setBackgroundResource(if (!cfg.pullbackVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnPullModeOnly.setTextColor(Color.parseColor(if (!cfg.pullbackVibrateEnabled) "#F0B90B" else "#8A9BB5"))
 
                         if (!cfg.enabled) {
                             binding.tvRadarScanMeta.text = "已关闭自动检测 · 点右上开关一键恢复"

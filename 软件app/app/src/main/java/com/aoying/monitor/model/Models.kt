@@ -221,6 +221,8 @@ data class AltRadarConfig(
     val enablePullback: Boolean = true,
     val pushAlertEnabled: Boolean = true,
     val vibrateEnabled: Boolean = true,
+    val ignitionVibrateEnabled: Boolean = true,
+    val pullbackVibrateEnabled: Boolean = true,
     val cooldownMinutes: Int = 30,
     val btcRedLightFilter: Boolean = true
 )
@@ -239,6 +241,13 @@ data class AltRadarSignal(
     val pullbackFromHighPct: Double = 0.0,
     val refStopLossPrice: Double = 0.0,
     val refTargetHighPrice: Double = 0.0,
+    val supportPrice: Double = 0.0,
+    val supportLabel: String = "",
+    val resistancePrice: Double = 0.0,
+    val resistanceLabel: String = "",
+    val riskRewardRatio: Double = 0.0,
+    val liquiditySummary: String = "",
+    val liquidationSummary: String = "",
     val tags: List<String> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis()
 )

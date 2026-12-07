@@ -484,6 +484,7 @@
                             android:checked="true" />
                     </LinearLayout>
 
+                    <!-- Row 1: 主升点火 独立通知方式 -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -492,41 +493,97 @@
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/btnRadarModeVibrate"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🚀 点火"
+                            android:textColor="#F0B90B"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnIgnModeVibrate"
                             android:layout_width="0dp"
-                            android:layout_height="28dp"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="6dp"
                             android:layout_weight="1.25"
                             android:background="@drawable/bg_chip_active"
                             android:gravity="center"
                             android:text="🔔 通知+震动2次"
                             android:textColor="@color/accent_amber"
-                            android:textSize="11sp"
+                            android:textSize="10.5sp"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/btnRadarModeOnly"
+                            android:id="@+id/btnIgnModeOnly"
                             android:layout_width="0dp"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="0.9"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="0.85"
                             android:background="@drawable/bg_chip"
                             android:gravity="center"
                             android:text="🔕 仅通知"
                             android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
+                            android:textSize="10.5sp" />
 
                         <TextView
                             android:id="@+id/btnRadarScanNow"
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
+                            android:layout_height="26dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_btn_amber"
                             android:gravity="center"
-                            android:paddingHorizontal="10dp"
-                            android:text="🔄 立即扫描"
+                            android:paddingHorizontal="9dp"
+                            android:text="🔄 扫描"
                             android:textColor="#111827"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Row 2: 回踩接多 独立通知方式 -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="🧲 回踩"
+                            android:textColor="#38BDF8"
                             android:textSize="11sp"
                             android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnPullModeVibrate"
+                            android:layout_width="0dp"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="1.25"
+                            android:background="@drawable/bg_chip_active"
+                            android:gravity="center"
+                            android:text="🔔 通知+震动2次"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnPullModeOnly"
+                            android:layout_width="0dp"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="5dp"
+                            android:layout_weight="0.85"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:text="🔕 仅通知"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="10.5sp" />
+
+                        <View
+                            android:layout_width="58dp"
+                            android:layout_height="1dp"
+                            android:layout_marginStart="6dp" />
                     </LinearLayout>
                 </LinearLayout>
 

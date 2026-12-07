@@ -162,8 +162,18 @@ object AlertNotifier {
                 shouldVibrate = repo.altSurgeConfig.value.vibrateEnabled
                 vibLabel = if (shouldVibrate) "涨幅异动 · 通知+震动1次" else "涨幅异动 · 仅通知（未震动）"
             }
+            "alt_ignition" -> {
+                // 主升点火：独立 2 选 1（通知+震动2次 / 仅通知）
+                shouldVibrate = repo.altRadarConfig.value.ignitionVibrateEnabled
+                vibLabel = if (shouldVibrate) "主升点火 · 通知+震动2次" else "主升点火 · 仅通知（未震动）"
+            }
+            "alt_pullback" -> {
+                // 回踩接多：独立 2 选 1（通知+震动2次 / 仅通知）
+                shouldVibrate = repo.altRadarConfig.value.pullbackVibrateEnabled
+                vibLabel = if (shouldVibrate) "回踩接多 · 通知+震动2次" else "回踩接多 · 仅通知（未震动）"
+            }
             "alt_radar" -> {
-                // 山寨猎庄：独立 2 选 1（通知+震动2次 / 仅通知）
+                // 兼容旧类型
                 shouldVibrate = repo.altRadarConfig.value.vibrateEnabled
                 vibLabel = if (shouldVibrate) "山寨猎庄 · 通知+震动2次" else "山寨猎庄 · 仅通知（未震动）"
             }
@@ -234,7 +244,7 @@ object AlertNotifier {
         if (shouldVibrate) {
             when (type) {
                 "alt_surge" -> VibrationHelper.vibrateOnceSimple(appCtx, customLabel = title)
-                "alt_radar" -> VibrationHelper.vibrateTwiceSimple(appCtx, customLabel = title)
+                "alt_ignition", "alt_pullback", "alt_radar" -> VibrationHelper.vibrateTwiceSimple(appCtx, customLabel = title)
                 "error" -> VibrationHelper.vibrateErrorOnce(appCtx, customLabel = title)
                 "trader" -> VibrationHelper.vibrateTraderDoubleX3(
                     appCtx,
