@@ -219,7 +219,10 @@ data class AltRadarConfig(
     val alertScoreThreshold: Int = 75,
     val enableIgnition: Boolean = true,
     val enablePullback: Boolean = true,
-    val pushAlertEnabled: Boolean = true
+    val pushAlertEnabled: Boolean = true,
+    val vibrateEnabled: Boolean = true,
+    val cooldownMinutes: Int = 30,
+    val btcRedLightFilter: Boolean = true
 )
 
 data class AltRadarSignal(
@@ -262,6 +265,37 @@ data class AltRadarStatus(
     val btcRedLight: Boolean = false,
     val lastScanAt: Long = 0L,
     val scannedCount: Int = 0,
+    val scanning: Boolean = false,
+    val errorMsg: String = ""
+)
+
+data class AltSurgeConfig(
+    val enabled: Boolean = true,
+    val targetGainPct: Double = 100.0,
+    val pollIntervalSec: Int = 15,
+    val minVolume24hMillion: Double = 2.0,
+    val cooldownMinutes: Int = 60,
+    val stepRepeatPct: Double = 50.0,
+    val excludeMajors: Boolean = true,
+    val vibrateEnabled: Boolean = true
+)
+
+data class AltSurgeCoin(
+    val symbol: String,
+    val baseCoin: String,
+    val exchange: String,
+    val price: Double,
+    val change24hPct: Double,
+    val quoteVol24h: Double,
+    val hitTarget: Boolean,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class AltSurgeStatus(
+    val sourceLabel: String = "等待首次扫描...",
+    val scannedCount: Int = 0,
+    val hitCount: Int = 0,
+    val lastScanAt: Long = 0L,
     val scanning: Boolean = false,
     val errorMsg: String = ""
 )

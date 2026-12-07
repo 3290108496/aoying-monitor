@@ -7,6 +7,9 @@ import com.aoying.monitor.model.AltRadarConfig
 import com.aoying.monitor.model.AltRadarSignal
 import com.aoying.monitor.model.AltRadarStatus
 import com.aoying.monitor.model.AltSignalReview
+import com.aoying.monitor.model.AltSurgeCoin
+import com.aoying.monitor.model.AltSurgeConfig
+import com.aoying.monitor.model.AltSurgeStatus
 import com.aoying.monitor.model.AppSettings
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
@@ -89,6 +92,16 @@ class AppRepository private constructor(context: Context) {
 
     private val _altRadarStatus = MutableStateFlow(AltRadarStatus())
     val altRadarStatus: StateFlow<AltRadarStatus> = _altRadarStatus.asStateFlow()
+
+    // Altcoin Surge Anomaly state (CoinGlass / 5-Exchange Futures Gainers)
+    private val _altSurgeConfig = MutableStateFlow(loadAltSurgeConfig())
+    val altSurgeConfig: StateFlow<AltSurgeConfig> = _altSurgeConfig.asStateFlow()
+
+    private val _altSurgeCoins = MutableStateFlow<List<AltSurgeCoin>>(emptyList())
+    val altSurgeCoins: StateFlow<List<AltSurgeCoin>> = _altSurgeCoins.asStateFlow()
+
+    private val _altSurgeStatus = MutableStateFlow(AltSurgeStatus())
+    val altSurgeStatus: StateFlow<AltSurgeStatus> = _altSurgeStatus.asStateFlow()
 
     private val reviewLock = Any()
 
@@ -342,6 +355,20 @@ class AppRepository private constructor(context: Context) {
         _altRadarStatus.update(transform)
     }
 
+    fun updateAltSurgeConfig(transform: (AltSurgeConfig) -> AltSurgeConfig) {
+        val next = transform(_altSurgeConfig.value)
+        _altSurgeConfig.value = next
+        prefs.edit().putString(KEY_ALT_SURGE_CFG, gson.toJson(next)).apply()
+    }
+
+    fun updateAltSurgeCoins(list: List<AltSurgeCoin>) {
+        _altSurgeCoins.value = list
+    }
+
+    fun updateAltSurgeStatus(transform: (AltSurgeStatus) -> AltSurgeStatus) {
+        _altSurgeStatus.update(transform)
+    }
+
     fun addAltSignalReview(review: AltSignalReview) {
         synchronized(reviewLock) {
             val next = (listOf(review) + _altReviews.value).take(MAX_ALT_REVIEWS)
@@ -513,8 +540,29 @@ class AppRepository private constructor(context: Context) {
 
     private fun loadAltRadarConfig(): AltRadarConfig {
         val raw = prefs.getString(KEY_ALT_RADAR_CFG, null) ?: return AltRadarConfig()
-        return runCatching { gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig() }
-            .getOrDefault(AltRadarConfig())
+        return runCatching {
+            val parsed = gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig()
+            parsed.copy(
+                vibrateEnabled = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true,
+                cooldownMinutes = if (parsed.cooldownMinutes <= 0) 30 else parsed.cooldownMinutes,
+                btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true
+            )
+        }.getOrDefault(AltRadarConfig())
+    }
+
+    private fun loadAltSurgeConfig(): AltSurgeConfig {
+        val raw = prefs.getString(KEY_ALT_SURGE_CFG, null) ?: return AltSurgeConfig()
+        return runCatching {
+            val parsed = gson.fromJson(raw, AltSurgeConfig::class.java) ?: AltSurgeConfig()
+            parsed.copy(
+                targetGainPct = if (parsed.targetGainPct <= 0.0) 100.0 else parsed.targetGainPct,
+                pollIntervalSec = parsed.pollIntervalSec.coerceIn(5, 300),
+                minVolume24hMillion = parsed.minVolume24hMillion.coerceAtLeast(0.0),
+                cooldownMinutes = parsed.cooldownMinutes.coerceIn(1, 1440),
+                stepRepeatPct = parsed.stepRepeatPct.coerceAtLeast(0.0),
+                vibrateEnabled = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true
+            )
+        }.getOrDefault(AltSurgeConfig())
     }
 
     private fun loadAltReviews(): List<AltSignalReview> {
@@ -538,6 +586,7 @@ class AppRepository private constructor(context: Context) {
         private const val KEY_QUICK_COINS = "quick_coins"
         private const val KEY_ALT_RADAR_CFG = "alt_radar_config_v1"
         private const val KEY_ALT_REVIEWS = "alt_radar_reviews_v1"
+        private const val KEY_ALT_SURGE_CFG = "alt_surge_config_v1"
         private const val MAX_MESSAGES = 200
         private const val MAX_RECENT_ORDERS = 80
         private const val MAX_PNL_ORDERS = 1000

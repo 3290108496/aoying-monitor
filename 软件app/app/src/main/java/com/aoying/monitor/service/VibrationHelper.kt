@@ -132,6 +132,24 @@ object VibrationHelper {
         playWaveform(context, timings, amplitudes, -1, customLabel?.takeIf { it.isNotBlank() } ?: "跟单报错单次提醒", 2)
     }
 
+    /**
+     * 山寨涨幅异动专用：清晰震动 1 次
+     */
+    fun vibrateOnceSimple(context: Context, customLabel: String? = null) {
+        val timings = longArrayOf(0, 420)
+        val amplitudes = intArrayOf(0, 255)
+        playWaveform(context, timings, amplitudes, -1, customLabel?.takeIf { it.isNotBlank() } ?: "涨幅异动 · 震动1次", 1)
+    }
+
+    /**
+     * 山寨猎庄专用：清晰震动 2 次
+     */
+    fun vibrateTwiceSimple(context: Context, customLabel: String? = null) {
+        val timings = longArrayOf(0, 320, 220, 320)
+        val amplitudes = intArrayOf(0, 255, 0, 255)
+        playWaveform(context, timings, amplitudes, -1, customLabel?.takeIf { it.isNotBlank() } ?: "山寨猎庄 · 震动2次", 2)
+    }
+
     private fun playWaveform(
         context: Context,
         timings: LongArray,

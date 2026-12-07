@@ -157,6 +157,16 @@ object AlertNotifier {
         var scheduleTrader5MinRepeat = false
 
         when (type) {
+            "alt_surge" -> {
+                // 山寨涨幅异动：独立 2 选 1（通知+震动1次 / 仅通知）
+                shouldVibrate = repo.altSurgeConfig.value.vibrateEnabled
+                vibLabel = if (shouldVibrate) "涨幅异动 · 通知+震动1次" else "涨幅异动 · 仅通知（未震动）"
+            }
+            "alt_radar" -> {
+                // 山寨猎庄：独立 2 选 1（通知+震动2次 / 仅通知）
+                shouldVibrate = repo.altRadarConfig.value.vibrateEnabled
+                vibLabel = if (shouldVibrate) "山寨猎庄 · 通知+震动2次" else "山寨猎庄 · 仅通知（未震动）"
+            }
             "error" -> {
                 // 无法监视博主跟单报错：独立 2 选 1（通知+震动 / 仅通知），绝不连震 2 分钟
                 shouldVibrate = settings.errorAlertMode == ErrorNotifyMode.NOTIFY_AND_VIBRATE
@@ -223,6 +233,8 @@ object AlertNotifier {
 
         if (shouldVibrate) {
             when (type) {
+                "alt_surge" -> VibrationHelper.vibrateOnceSimple(appCtx, customLabel = title)
+                "alt_radar" -> VibrationHelper.vibrateTwiceSimple(appCtx, customLabel = title)
                 "error" -> VibrationHelper.vibrateErrorOnce(appCtx, customLabel = title)
                 "trader" -> VibrationHelper.vibrateTraderDoubleX3(
                     appCtx,

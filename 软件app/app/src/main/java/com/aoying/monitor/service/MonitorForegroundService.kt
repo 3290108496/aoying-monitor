@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.network.AltcoinRadarEngine
+import com.aoying.monitor.network.AltcoinSurgeEngine
 import com.aoying.monitor.network.BinanceCopyTradeEngine
 import com.aoying.monitor.network.BinancePriceWsClient
 import kotlinx.coroutines.CoroutineScope
@@ -37,11 +38,13 @@ class MonitorForegroundService : Service() {
     private lateinit var priceWsClient: BinancePriceWsClient
     private lateinit var copyTradeEngine: BinanceCopyTradeEngine
     private lateinit var altRadarEngine: AltcoinRadarEngine
+    private lateinit var altSurgeEngine: AltcoinSurgeEngine
     private var traderLoopJob: Job? = null
     private var notifRefreshJob: Job? = null
     private var licenseGuardJob: Job? = null
     private var wakeLockRenewJob: Job? = null
     private var altRadarLoopJob: Job? = null
+    private var altSurgeLoopJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var volumeReceiverRegistered = false
@@ -68,6 +71,7 @@ class MonitorForegroundService : Service() {
         priceWsClient = BinancePriceWsClient(this, repo, serviceScope)
         copyTradeEngine = BinanceCopyTradeEngine(this, repo, serviceScope)
         altRadarEngine = AltcoinRadarEngine(this, repo)
+        altSurgeEngine = AltcoinSurgeEngine(this, repo)
 
         runCatching {
             val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
@@ -112,6 +116,15 @@ class MonitorForegroundService : Service() {
                 }
                 return START_STICKY
             }
+            ACTION_SCAN_ALT_SURGE_NOW -> {
+                ensureForeground()
+                serviceScope.launch {
+                    if (LicenseManager.isCurrentlyValid()) {
+                        altSurgeEngine.scanOnce(manualTrigger = true)
+                    }
+                }
+                return START_STICKY
+            }
             ACTION_ALARM_TICK -> {
                 ensureForeground()
                 serviceScope.launch {
@@ -119,9 +132,20 @@ class MonitorForegroundService : Service() {
                     val licenseBlocked = LicenseManager.state.value is LicenseManager.LicenseState.Expired ||
                         LicenseManager.state.value is LicenseManager.LicenseState.Tampered
                     if (settings.monitoringEnabled && !licenseBlocked) {
+                        val now = System.currentTimeMillis()
                         // 1. Force-refresh price alerts across Binance + OKX/Gate/Bybit/Bitget
                         launch { priceWsClient.forceAlarmRefreshAndEvaluate() }
-                        // 2. Poll all enabled copy-traders if enabled
+                        // 2. Doze-piercing check for Altcoin Surge Anomaly
+                        val surgeCfg = repo.altSurgeConfig.value
+                        if (surgeCfg.enabled && now - repo.altSurgeStatus.value.lastScanAt >= surgeCfg.pollIntervalSec.coerceIn(5, 300) * 900L) {
+                            launch { altSurgeEngine.scanOnce(manualTrigger = false) }
+                        }
+                        // 3. Doze-piercing check for Altcoin Long Radar
+                        val radarCfg = repo.altRadarConfig.value
+                        if (radarCfg.enabled && now - repo.altRadarStatus.value.lastScanAt >= 28_000L) {
+                            launch { altRadarEngine.scanOnce(manualTrigger = false) }
+                        }
+                        // 4. Poll all enabled copy-traders if enabled
                         if (settings.traderMonitorEnabled) {
                             runSinglePollRound(forcePositions = false)
                         }
@@ -218,7 +242,22 @@ class MonitorForegroundService : Service() {
                     if (repo.settings.value.monitoringEnabled && repo.altRadarConfig.value.enabled) {
                         altRadarEngine.scanOnce(manualTrigger = false)
                     }
-                    delay(60_000L)
+                    delay(30_000L)
+                }
+            }
+        }
+
+        if (altSurgeLoopJob == null || altSurgeLoopJob?.isActive != true) {
+            altSurgeLoopJob = serviceScope.launch {
+                delay(3_000L)
+                while (isActive) {
+                    val cfg = repo.altSurgeConfig.value
+                    if (repo.settings.value.monitoringEnabled && cfg.enabled) {
+                        altSurgeEngine.scanOnce(manualTrigger = false)
+                        delay(cfg.pollIntervalSec.coerceIn(5, 300) * 1000L)
+                    } else {
+                        delay(5_000L)
+                    }
                 }
             }
         }
@@ -290,12 +329,15 @@ class MonitorForegroundService : Service() {
     private fun scheduleNextTraderAlarm() {
         val settings = repo.settings.value
         val hasEnabledAlerts = repo.alerts.value.any { it.enabled }
-        if (!settings.monitoringEnabled || (!settings.traderMonitorEnabled && !hasEnabledAlerts)) {
+        val hasAltWatch = repo.altRadarConfig.value.enabled || repo.altSurgeConfig.value.enabled
+        if (!settings.monitoringEnabled || (!settings.traderMonitorEnabled && !hasEnabledAlerts && !hasAltWatch)) {
             cancelTraderAlarm()
             return
         }
         val baseSec = if (settings.traderMonitorEnabled) {
             settings.pollIntervalSec.coerceIn(5, 300)
+        } else if (repo.altSurgeConfig.value.enabled) {
+            repo.altSurgeConfig.value.pollIntervalSec.coerceIn(5, 60)
         } else {
             15
         }
@@ -331,6 +373,7 @@ class MonitorForegroundService : Service() {
         licenseGuardJob?.cancel()
         wakeLockRenewJob?.cancel()
         altRadarLoopJob?.cancel()
+        altSurgeLoopJob?.cancel()
         traderLoopJob?.cancel()
         notifRefreshJob?.cancel()
         priceWsClient.stop()
@@ -367,6 +410,7 @@ class MonitorForegroundService : Service() {
         const val ACTION_POLL_TRADERS_NOW = "com.aoying.monitor.ACTION_POLL_TRADERS_NOW"
         const val ACTION_ALARM_TICK = "com.aoying.monitor.ACTION_ALARM_TICK"
         const val ACTION_SCAN_ALT_RADAR_NOW = "com.aoying.monitor.ACTION_SCAN_ALT_RADAR_NOW"
+        const val ACTION_SCAN_ALT_SURGE_NOW = "com.aoying.monitor.ACTION_SCAN_ALT_SURGE_NOW"
 
         fun start(context: Context) {
             val intent = Intent(context, MonitorForegroundService::class.java).apply {
@@ -399,6 +443,13 @@ class MonitorForegroundService : Service() {
         fun scanAltRadarNow(context: Context) {
             val intent = Intent(context, MonitorForegroundService::class.java).apply {
                 action = ACTION_SCAN_ALT_RADAR_NOW
+            }
+            runCatching { ContextCompat.startForegroundService(context, intent) }
+        }
+
+        fun scanAltSurgeNow(context: Context) {
+            val intent = Intent(context, MonitorForegroundService::class.java).apply {
+                action = ACTION_SCAN_ALT_SURGE_NOW
             }
             runCatching { ContextCompat.startForegroundService(context, intent) }
         }

@@ -228,30 +228,43 @@
                 android:orientation="horizontal"
                 android:paddingHorizontal="12dp">
 
-                <!-- Dual Sub-Tab Switcher (Scheme A) -->
+                <!-- Triple Sub-Tab Switcher: 点位 / 猎庄 / 涨幅异动 -->
                 <TextView
                     android:id="@+id/btnAlertsSubPrice"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:background="@drawable/bg_chip_active"
                     android:gravity="center"
-                    android:paddingHorizontal="11dp"
-                    android:text="🎯 点位盯盘"
+                    android:paddingHorizontal="8dp"
+                    android:text="🎯 点位"
                     android:textColor="@color/accent_amber"
-                    android:textSize="12.5sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnAlertsSubRadar"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_chip"
                     android:gravity="center"
-                    android:paddingHorizontal="11dp"
-                    android:text="🚀 山寨猎庄"
+                    android:paddingHorizontal="8dp"
+                    android:text="🚀 猎庄"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12.5sp"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnAlertsSubSurge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_chip"
+                    android:gravity="center"
+                    android:paddingHorizontal="8dp"
+                    android:text="📈 涨幅异动"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
 
                 <View
@@ -262,25 +275,25 @@
                 <TextView
                     android:id="@+id/btnNewAlert"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:background="@drawable/bg_btn_amber"
                     android:gravity="center"
-                    android:paddingHorizontal="11dp"
-                    android:text="+ 新建点位"
+                    android:paddingHorizontal="9dp"
+                    android:text="+ 新建"
                     android:textColor="#111827"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnRadarConfig"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:background="@drawable/bg_chip"
                     android:gravity="center"
-                    android:paddingHorizontal="10dp"
+                    android:paddingHorizontal="9dp"
                     android:text="⚙️ 参数"
                     android:textColor="@color/accent_amber"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
@@ -423,53 +436,98 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
-                <!-- BTC Market Light + Scan Now Bar -->
+                <!-- BTC Market Light + Master Switch + Notify Mode Bar -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="12dp"
                     android:layout_marginTop="10dp"
                     android:background="@drawable/bg_overlay_bar"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:orientation="vertical"
                     android:padding="10dp">
 
                     <LinearLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/tvRadarBtcLight"
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvRadarBtcLight"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="🟢 大盘正常 · BTC 15m +0.00%"
+                                android:textColor="@color/accent_green"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvRadarScanMeta"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="实时猎庄漏斗扫描 · 报警线 ≥75分"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAltRadarEnabled"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="🟢 大盘正常 · BTC 15m +0.00%"
-                            android:textColor="@color/accent_green"
-                            android:textSize="12.5sp"
+                            android:checked="true" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnRadarModeVibrate"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_weight="1.25"
+                            android:background="@drawable/bg_chip_active"
+                            android:gravity="center"
+                            android:text="🔔 通知+震动2次"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/tvRadarScanMeta"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="每60秒全市场漏斗扫描 · 报警线 ≥75分"
+                            android:id="@+id/btnRadarModeOnly"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="0.9"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:text="🔕 仅通知"
                             android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
-                    </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/btnRadarScanNow"
-                        android:layout_width="wrap_content"
-                        android:layout_height="30dp"
-                        android:background="@drawable/bg_btn_amber"
-                        android:gravity="center"
-                        android:paddingHorizontal="10dp"
-                        android:text="🔄 立即扫描"
-                        android:textColor="#111827"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/btnRadarScanNow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_btn_amber"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="🔄 立即扫描"
+                            android:textColor="#111827"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- Radar Category Chips -->
@@ -592,6 +650,143 @@
                     android:paddingHorizontal="12dp"
                     android:paddingBottom="12dp"
                     android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Sub-Page 3: Altcoin Futures Surge Anomaly Panel (CoinGlass + 5-Exchange Futures Gainers) -->
+            <LinearLayout
+                android:id="@+id/alertsSurgePanel"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <!-- Surge Status + Master Switch + Notify Mode Card -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_overlay_bar"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvSurgeStatusTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="● 实时监控中 · 涨幅阈值 ≥ +100%"
+                                android:textColor="@color/accent_green"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvSurgeScanMeta"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="双轨：CoinGlass + 全网5所合约涨幅榜"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAltSurgeEnabled"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnSurgeModeVibrate"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_weight="1.2"
+                            android:background="@drawable/bg_chip_active"
+                            android:gravity="center"
+                            android:text="🔔 通知+震动1次"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnSurgeModeOnly"
+                            android:layout_width="0dp"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:layout_weight="0.85"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:text="🔕 仅通知"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnSurgeScanNow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_btn_amber"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🔄 扫描"
+                            android:textColor="#111827"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnSurgeOpenCoinGlass"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="5dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="8dp"
+                            android:text="🌐 原榜"
+                            android:textColor="#93C5FD"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvSurgeEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="32dp"
+                    android:text="正在拉取全网合约山寨涨幅榜...\n点「🔄 扫描」或右上角「⚙️ 参数」调整目标涨幅"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvAltSurge"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="12dp" />
             </LinearLayout>
         </LinearLayout>
 

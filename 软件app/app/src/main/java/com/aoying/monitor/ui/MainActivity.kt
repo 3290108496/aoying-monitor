@@ -56,6 +56,7 @@ import com.aoying.monitor.model.RepeatMode
 import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderNotifyMode
 import com.aoying.monitor.network.AltcoinRadarEngine
+import com.aoying.monitor.network.AltcoinSurgeEngine
 import com.aoying.monitor.network.BinancePriceWsClient
 import com.aoying.monitor.service.AlertNotifier
 import com.aoying.monitor.service.MonitorForegroundService
@@ -75,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var alertAdapter: PriceAlertAdapter
     private lateinit var altSignalAdapter: AltSignalAdapter
     private lateinit var altReviewAdapter: AltReviewAdapter
+    private lateinit var altSurgeAdapter: AltSurgeAdapter
     private lateinit var orderAdapter: TraderOrderAdapter
     private lateinit var messageAdapter: LocalMessageAdapter
 
@@ -82,9 +84,11 @@ class MainActivity : AppCompatActivity() {
     private var currentSymbol = "BTCUSDT"
     private var currentCgMode = "tv" // "tv" (Legend) | "heatmap" | "overview"
     private var currentMsgFilter = "all"
-    private var currentAlertsSubTab = "price" // "price" | "radar"
+    private var currentAlertsSubTab = "price" // "price" | "radar" | "surge"
     private var currentRadarFilter = "all" // "all" | "ignition" | "pullback" | "review"
     private var activeTabId = R.id.nav_chart
+    private var syncingRadarSwitch = false
+    private var syncingSurgeSwitch = false
 
     // Floating window state on 看盘 / 老大 tab
     private var immersiveNavHidden = false
@@ -986,9 +990,10 @@ class MainActivity : AppCompatActivity() {
         binding.btnCoinModeOnce.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_ONCE) }
         binding.btnCoinMode2Min.setOnClickListener { setCoinAlertMode(CoinNotifyMode.VIBRATE_2MIN) }
 
-        // Dual sub-tab: 点位盯盘 vs 山寨猎庄
+        // Triple sub-tab: 点位 / 猎庄 / 涨幅异动
         binding.btnAlertsSubPrice.setOnClickListener { setAlertsSubTab("price") }
         binding.btnAlertsSubRadar.setOnClickListener { setAlertsSubTab("radar") }
+        binding.btnAlertsSubSurge.setOnClickListener { setAlertsSubTab("surge") }
 
         altSignalAdapter = AltSignalAdapter(
             onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
@@ -1002,6 +1007,73 @@ class MainActivity : AppCompatActivity() {
         )
         binding.rvAltReviews.layoutManager = LinearLayoutManager(this)
         binding.rvAltReviews.adapter = altReviewAdapter
+
+        altSurgeAdapter = AltSurgeAdapter(
+            onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") }
+        )
+        binding.rvAltSurge.layoutManager = LinearLayoutManager(this)
+        binding.rvAltSurge.adapter = altSurgeAdapter
+
+        // 山寨猎庄：一键开关 + 提醒方式 2选1（通知+震动2次 / 仅通知）
+        binding.switchAltRadarEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (syncingRadarSwitch) return@setOnCheckedChangeListener
+            repo.updateAltRadarConfig { it.copy(enabled = isChecked) }
+            if (isChecked) {
+                MonitorForegroundService.scanAltRadarNow(this)
+                Toast.makeText(this, "✅ 已开启山寨猎庄实时检测", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "⏸ 已关闭山寨猎庄检测", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnRadarModeVibrate.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(vibrateEnabled = true) }
+            Toast.makeText(this, "山寨猎庄：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnRadarModeOnly.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(vibrateEnabled = false) }
+            Toast.makeText(this, "山寨猎庄：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+
+        // 涨幅异动：一键开关 + 提醒方式 2选1（通知+震动1次 / 仅通知）
+        binding.switchAltSurgeEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (syncingSurgeSwitch) return@setOnCheckedChangeListener
+            repo.updateAltSurgeConfig { it.copy(enabled = isChecked) }
+            if (isChecked) {
+                MonitorForegroundService.scanAltSurgeNow(this)
+                Toast.makeText(this, "✅ 已开启山寨涨幅异动实时检测", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "⏸ 已关闭山寨涨幅异动检测", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnSurgeModeVibrate.setOnClickListener {
+            repo.updateAltSurgeConfig { it.copy(vibrateEnabled = true) }
+            Toast.makeText(this, "涨幅异动：达标后通知 + 震动1次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnSurgeModeOnly.setOnClickListener {
+            repo.updateAltSurgeConfig { it.copy(vibrateEnabled = false) }
+            Toast.makeText(this, "涨幅异动：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.btnSurgeScanNow.setOnClickListener {
+            binding.btnSurgeScanNow.isEnabled = false
+            binding.btnSurgeScanNow.text = "扫描中..."
+            lifecycleScope.launch {
+                val res = AltcoinSurgeEngine(this@MainActivity, repo).scanOnce(manualTrigger = true)
+                binding.btnSurgeScanNow.isEnabled = true
+                binding.btnSurgeScanNow.text = "🔄 扫描"
+                res.onSuccess { list ->
+                    val hit = list.count { it.hitTarget }
+                    Toast.makeText(this@MainActivity, "✅ 扫描完成，${list.size}币入榜，达标 $hit 个", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@MainActivity, "扫描失败：${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        binding.btnSurgeOpenCoinGlass.setOnClickListener {
+            jumpToCoinGlass(currentSymbol, "overview")
+            Toast.makeText(this, "已打开 CoinGlass 合约全览原榜", Toast.LENGTH_SHORT).show()
+        }
 
         binding.btnRadarFilterAll.setOnClickListener { setRadarFilter("all") }
         binding.btnRadarFilterIgnition.setOnClickListener { setRadarFilter("ignition") }
@@ -1023,7 +1095,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnRadarConfig.setOnClickListener { showAltRadarConfigDialog() }
+        binding.btnRadarConfig.setOnClickListener {
+            if (currentAlertsSubTab == "surge") {
+                showAltSurgeConfigDialog()
+            } else {
+                showAltRadarConfigDialog()
+            }
+        }
 
         binding.btnClearRadarReviews.setOnClickListener {
             AlertDialog.Builder(this)
@@ -1044,18 +1122,27 @@ class MainActivity : AppCompatActivity() {
     private fun setAlertsSubTab(sub: String) {
         currentAlertsSubTab = sub
         val isPrice = sub == "price"
+        val isRadar = sub == "radar"
+        val isSurge = sub == "surge"
         binding.alertsPricePanel.visibility = if (isPrice) View.VISIBLE else View.GONE
-        binding.alertsRadarPanel.visibility = if (isPrice) View.GONE else View.VISIBLE
+        binding.alertsRadarPanel.visibility = if (isRadar) View.VISIBLE else View.GONE
+        binding.alertsSurgePanel.visibility = if (isSurge) View.VISIBLE else View.GONE
         binding.btnNewAlert.visibility = if (isPrice) View.VISIBLE else View.GONE
         binding.btnRadarConfig.visibility = if (isPrice) View.GONE else View.VISIBLE
 
-        binding.btnAlertsSubPrice.setBackgroundResource(if (isPrice) R.drawable.bg_chip_active else R.drawable.bg_chip)
-        binding.btnAlertsSubPrice.setTextColor(Color.parseColor(if (isPrice) "#F0B90B" else "#8A9BB5"))
-        binding.btnAlertsSubRadar.setBackgroundResource(if (!isPrice) R.drawable.bg_chip_active else R.drawable.bg_chip)
-        binding.btnAlertsSubRadar.setTextColor(Color.parseColor(if (!isPrice) "#F0B90B" else "#8A9BB5"))
+        fun styleSub(btn: TextView, active: Boolean) {
+            btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
+        }
+        styleSub(binding.btnAlertsSubPrice, isPrice)
+        styleSub(binding.btnAlertsSubRadar, isRadar)
+        styleSub(binding.btnAlertsSubSurge, isSurge)
 
-        if (!isPrice && repo.altRadarStatus.value.lastScanAt == 0L && !repo.altRadarStatus.value.scanning) {
+        if (isRadar && repo.altRadarStatus.value.lastScanAt == 0L && !repo.altRadarStatus.value.scanning) {
             MonitorForegroundService.scanAltRadarNow(this)
+        }
+        if (isSurge && repo.altSurgeStatus.value.lastScanAt == 0L && !repo.altSurgeStatus.value.scanning) {
+            MonitorForegroundService.scanAltSurgeNow(this)
         }
     }
 
@@ -1129,14 +1216,16 @@ class MainActivity : AppCompatActivity() {
             return row to sw
         }
 
-        val (r1, swEnabled) = makeSwitchRow("开启后台每60秒自动扫描", cfg.enabled)
+        val (r1, swEnabled) = makeSwitchRow("开启山寨猎庄实时扫描", cfg.enabled)
         val (r2, swIgn) = makeSwitchRow("策略①：🚀 主升点火（OI+抗跌突破）", cfg.enableIgnition)
         val (r3, swPull) = makeSwitchRow("策略②：🧲 强币回踩接多（缩量锁仓）", cfg.enablePullback)
-        val (r4, swPush) = makeSwitchRow("高分信号触发手机通知与震动", cfg.pushAlertEnabled)
+        val (r4, swPush) = makeSwitchRow("高分信号触发通知（震动2次/仅通知在面板选）", cfg.pushAlertEnabled)
+        val (r5, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m 急跌自动静音主升）", cfg.btcRedLightFilter)
         root.addView(r1)
         root.addView(r2)
         root.addView(r3)
         root.addView(r4)
+        root.addView(r5)
 
         val lblVol = TextView(this).apply {
             text = "最低24h成交额门槛（百万 USDT，防土狗死币）"
@@ -1149,7 +1238,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
         }
         val lblScore = TextView(this).apply {
-            text = "触发震动报警的最低分数线（60~95，默认 75）"
+            text = "触发报警的最低分数线（60~95，默认 75）"
             setTextColor(Color.parseColor("#8A9BB5"))
             textSize = 11.5f
         }
@@ -1158,10 +1247,22 @@ class MainActivity : AppCompatActivity() {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setTextColor(Color.WHITE)
         }
+        val lblCd = TextView(this).apply {
+            text = "同币种重复报警冷却时间（分钟，默认 30）"
+            setTextColor(Color.parseColor("#8A9BB5"))
+            textSize = 11.5f
+        }
+        val etCd = EditText(this).apply {
+            setText(cfg.cooldownMinutes.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setTextColor(Color.WHITE)
+        }
         root.addView(lblVol)
         root.addView(etVol)
         root.addView(lblScore)
         root.addView(etScore)
+        root.addView(lblCd)
+        root.addView(etCd)
 
         AlertDialog.Builder(this)
             .setTitle("⚙️ 山寨猎庄雷达参数")
@@ -1169,18 +1270,118 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("保存并立即扫描") { _, _ ->
                 val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 15.0).coerceIn(1.0, 500.0)
                 val score = (etScore.text.toString().trim().toIntOrNull() ?: 75).coerceIn(60, 95)
+                val cd = (etCd.text.toString().trim().toIntOrNull() ?: 30).coerceIn(1, 720)
                 repo.updateAltRadarConfig {
                     it.copy(
                         enabled = swEnabled.isChecked,
                         enableIgnition = swIgn.isChecked,
                         enablePullback = swPull.isChecked,
                         pushAlertEnabled = swPush.isChecked,
+                        btcRedLightFilter = swRed.isChecked,
                         minVolume24hMillion = vol,
-                        alertScoreThreshold = score
+                        alertScoreThreshold = score,
+                        cooldownMinutes = cd
                     )
                 }
                 MonitorForegroundService.scanAltRadarNow(this)
                 Toast.makeText(this, "参数已保存，正在按新阈值扫描...", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showAltSurgeConfigDialog() {
+        val cfg = repo.altSurgeConfig.value
+        val dp = resources.displayMetrics.density
+        val scroll = android.widget.ScrollView(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (8 * dp).toInt())
+        }
+        scroll.addView(root)
+
+        fun makeSwitchRow(title: String, checked: Boolean): Pair<LinearLayout, MaterialSwitch> {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (6 * dp).toInt() }
+            }
+            val tv = TextView(this).apply {
+                text = title
+                setTextColor(Color.parseColor("#E6EDF7"))
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val sw = MaterialSwitch(this).apply { isChecked = checked }
+            row.addView(tv)
+            row.addView(sw)
+            return row to sw
+        }
+
+        fun makeField(label: String, initial: String, decimal: Boolean = true): EditText {
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#8A9BB5"))
+                textSize = 11.5f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (6 * dp).toInt() }
+            }
+            val et = EditText(this).apply {
+                setText(initial)
+                inputType = if (decimal) {
+                    android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                } else {
+                    android.text.InputType.TYPE_CLASS_NUMBER
+                }
+                setTextColor(Color.WHITE)
+            }
+            root.addView(tv)
+            root.addView(et)
+            return et
+        }
+
+        val (r1, swEnabled) = makeSwitchRow("开启山寨涨幅异常实时检测", cfg.enabled)
+        val (r2, swExcl) = makeSwitchRow("自动排除主流币（BTC/ETH/SOL等）", cfg.excludeMajors)
+        root.addView(r1)
+        root.addView(r2)
+
+        val fmtTarget = if (cfg.targetGainPct % 1.0 == 0.0) cfg.targetGainPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.targetGainPct)
+        val fmtVol = if (cfg.minVolume24hMillion % 1.0 == 0.0) cfg.minVolume24hMillion.toInt().toString() else String.format(Locale.US, "%.1f", cfg.minVolume24hMillion)
+        val fmtStep = if (cfg.stepRepeatPct % 1.0 == 0.0) cfg.stepRepeatPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.stepRepeatPct)
+
+        val etTarget = makeField("🎯 目标涨幅阈值（%，默认 100 即翻倍报警）", fmtTarget, decimal = true)
+        val etPoll = makeField("⚡ 实时扫描间隔（秒，5~300，默认 15）", cfg.pollIntervalSec.toString(), decimal = false)
+        val etVol = makeField("💧 最低 24h 成交额（百万 U，0=不限，默认 2）", fmtVol, decimal = true)
+        val etCd = makeField("⏳ 同币种防刷屏冷却（分钟，默认 60）", cfg.cooldownMinutes.toString(), decimal = false)
+        val etStep = makeField("📈 阶梯追报幅度（%，如填 50 则 150%/200% 再报，0=关）", fmtStep, decimal = true)
+
+        AlertDialog.Builder(this)
+            .setTitle("⚙️ 涨幅异动检测参数")
+            .setView(scroll)
+            .setPositiveButton("保存并立即扫描") { _, _ ->
+                val target = (etTarget.text.toString().trim().toDoubleOrNull() ?: 100.0).coerceIn(1.0, 10000.0)
+                val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 15).coerceIn(5, 300)
+                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.0, 1000.0)
+                val cd = (etCd.text.toString().trim().toIntOrNull() ?: 60).coerceIn(1, 1440)
+                val step = (etStep.text.toString().trim().toDoubleOrNull() ?: 50.0).coerceIn(0.0, 5000.0)
+                repo.updateAltSurgeConfig {
+                    it.copy(
+                        enabled = swEnabled.isChecked,
+                        excludeMajors = swExcl.isChecked,
+                        targetGainPct = target,
+                        pollIntervalSec = poll,
+                        minVolume24hMillion = vol,
+                        cooldownMinutes = cd,
+                        stepRepeatPct = step
+                    )
+                }
+                MonitorForegroundService.scanAltSurgeNow(this)
+                Toast.makeText(this, "涨幅异动参数已保存，正在扫描全网合约榜...", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()
@@ -1781,7 +1982,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderFilteredMessages() {
         val all = repo.messages.value
-        val filtered = if (currentMsgFilter == "all") all else all.filter { it.type == currentMsgFilter }
+        val filtered = when (currentMsgFilter) {
+            "all" -> all
+            "price" -> all.filter { it.type == "price" || it.type == "alt_radar" || it.type == "alt_surge" }
+            else -> all.filter { it.type == currentMsgFilter }
+        }
         messageAdapter.submit(filtered)
         binding.tvMessagesEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
@@ -2162,6 +2367,23 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 launch {
+                    repo.altRadarConfig.collect { cfg ->
+                        syncingRadarSwitch = true
+                        binding.switchAltRadarEnabled.isChecked = cfg.enabled
+                        syncingRadarSwitch = false
+
+                        binding.btnRadarModeVibrate.setBackgroundResource(if (cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnRadarModeVibrate.setTextColor(Color.parseColor(if (cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        binding.btnRadarModeOnly.setBackgroundResource(if (!cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnRadarModeOnly.setTextColor(Color.parseColor(if (!cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
+
+                        if (!cfg.enabled) {
+                            binding.tvRadarScanMeta.text = "已关闭自动检测 · 点右上开关一键恢复"
+                        }
+                    }
+                }
+
+                launch {
                     repo.altRadarStatus.collect { st ->
                         val btcSign = if (st.btc15mPct >= 0.0) "+" else ""
                         if (st.btcRedLight) {
@@ -2176,9 +2398,52 @@ class MainActivity : AppCompatActivity() {
                         val cfg = repo.altRadarConfig.value
                         val timeTxt = if (st.lastScanAt > 0L) "更新 ${FormatUtils.formatTimeShort(st.lastScanAt)}" else "等待首次扫描"
                         binding.tvRadarScanMeta.text = when {
+                            !cfg.enabled -> "已关闭自动检测 · 点右上开关一键恢复"
                             st.scanning -> "正在全市场两阶段扫描（K线 + OI）..."
                             st.errorMsg.isNotBlank() -> "扫描异常：${st.errorMsg}"
                             else -> "已筛 ${st.scannedCount} 活跃币 · 报警≥${cfg.alertScoreThreshold}分 · $timeTxt"
+                        }
+                    }
+                }
+
+                launch {
+                    repo.altSurgeConfig.collect { cfg ->
+                        syncingSurgeSwitch = true
+                        binding.switchAltSurgeEnabled.isChecked = cfg.enabled
+                        syncingSurgeSwitch = false
+
+                        binding.btnSurgeModeVibrate.setBackgroundResource(if (cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnSurgeModeVibrate.setTextColor(Color.parseColor(if (cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        binding.btnSurgeModeOnly.setBackgroundResource(if (!cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnSurgeModeOnly.setTextColor(Color.parseColor(if (!cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
+
+                        val tStr = if (cfg.targetGainPct % 1.0 == 0.0) cfg.targetGainPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.targetGainPct)
+                        if (cfg.enabled) {
+                            binding.tvSurgeStatusTitle.text = "● 实时监控中 · 涨幅阈值 ≥ +${tStr}% (每${cfg.pollIntervalSec}s)"
+                            binding.tvSurgeStatusTitle.setTextColor(Color.parseColor("#0ECB81"))
+                        } else {
+                            binding.tvSurgeStatusTitle.text = "⏸ 已暂停监控 · 涨幅阈值 ≥ +${tStr}%"
+                            binding.tvSurgeStatusTitle.setTextColor(Color.parseColor("#8A9BB5"))
+                        }
+                    }
+                }
+
+                launch {
+                    repo.altSurgeCoins.collect { list ->
+                        altSurgeAdapter.submit(list)
+                        binding.tvSurgeEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+                    }
+                }
+
+                launch {
+                    repo.altSurgeStatus.collect { st ->
+                        val cfg = repo.altSurgeConfig.value
+                        val timeTxt = if (st.lastScanAt > 0L) "更新 ${FormatUtils.formatTimeShort(st.lastScanAt)}" else "等待首次扫描"
+                        binding.tvSurgeScanMeta.text = when {
+                            !cfg.enabled -> "已关闭自动检测 · 点右上开关一键恢复"
+                            st.scanning -> "正在实时拉取 CoinGlass + 全网合约涨幅榜..."
+                            st.errorMsg.isNotBlank() -> "扫描异常：${st.errorMsg}"
+                            else -> "${st.sourceLabel} · 扫${st.scannedCount}币 / 达标${st.hitCount} · $timeTxt"
                         }
                     }
                 }

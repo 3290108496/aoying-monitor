@@ -173,15 +173,16 @@ class AltcoinRadarEngine(
 
             // Trigger alerts & review logging for high-score signals
             val threshold = cfg.alertScoreThreshold.coerceIn(55, 95)
+            val cooldownMs = cfg.cooldownMinutes.coerceIn(1, 720) * 60_000L
             for (sig in sortedSignals) {
                 if (sig.score < threshold) continue
                 // Red light blocks ordinary ignition unless strongly outperforming BTC (>= +3%)
-                if (btcRedLight && sig.strategy == AltStrategyType.IGNITION && sig.vsBtcPct < 3.0) {
+                if (cfg.btcRedLightFilter && btcRedLight && sig.strategy == AltStrategyType.IGNITION && sig.vsBtcPct < 3.0) {
                     continue
                 }
                 val cdKey = "${sig.symbol}|${sig.strategy.name}"
                 val lastAt = alertCooldownMap[cdKey] ?: 0L
-                if (now - lastAt < ALERT_COOLDOWN_MS) continue
+                if (now - lastAt < cooldownMs) continue
 
                 alertCooldownMap[cdKey] = now
                 repo.addAltSignalReview(
@@ -198,7 +199,7 @@ class AltcoinRadarEngine(
                     )
                 )
 
-                if (cfg.pushAlertEnabled) {
+                if (cfg.enabled && cfg.pushAlertEnabled) {
                     val title = "${sig.strategy.label} | ${sig.symbol} (${sig.score}分)"
                     val body = buildString {
                         append("现价：${FormatUtils.formatPrice(sig.price)} USDT (24h ${fmtSigned(sig.change24hPct)}%)")
@@ -210,7 +211,7 @@ class AltcoinRadarEngine(
                     }
                     AlertNotifier.dispatchAlert(
                         context = context,
-                        type = "price",
+                        type = "alt_radar",
                         symbol = sig.symbol,
                         title = title,
                         body = body,

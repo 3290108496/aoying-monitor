@@ -12,6 +12,7 @@ import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.databinding.ItemAlertBinding
 import com.aoying.monitor.databinding.ItemAltReviewBinding
 import com.aoying.monitor.databinding.ItemAltSignalBinding
+import com.aoying.monitor.databinding.ItemAltSurgeBinding
 import com.aoying.monitor.databinding.ItemMessageBinding
 import com.aoying.monitor.databinding.ItemOrderBinding
 import com.aoying.monitor.databinding.ItemPnlCycleBinding
@@ -20,6 +21,7 @@ import com.aoying.monitor.model.AlertExchange
 import com.aoying.monitor.model.AltRadarSignal
 import com.aoying.monitor.model.AltSignalReview
 import com.aoying.monitor.model.AltStrategyType
+import com.aoying.monitor.model.AltSurgeCoin
 import com.aoying.monitor.model.LocalMessage
 import com.aoying.monitor.model.PnlCycleStatus
 import com.aoying.monitor.model.PriceAlert
@@ -472,4 +474,55 @@ class AltReviewAdapter(
     override fun getItemCount(): Int = items.size
 
     class VH(val binding: ItemAltReviewBinding) : RecyclerView.ViewHolder(binding.root)
+}
+
+class AltSurgeAdapter(
+    private val onOpenChart: (String) -> Unit
+) : RecyclerView.Adapter<AltSurgeAdapter.VH>() {
+
+    private var items: List<AltSurgeCoin> = emptyList()
+
+    fun submit(list: List<AltSurgeCoin>) {
+        items = list
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val b = ItemAltSurgeBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return VH(b)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val item = items[position]
+        val b = holder.binding
+        b.tvSurgeRank.text = "#${position + 1}"
+        b.tvSurgeRank.setTextColor(
+            Color.parseColor(if (item.hitTarget) "#F0B90B" else "#8A9BB5")
+        )
+        b.tvSurgeSymbol.text = item.baseCoin
+        b.tvSurgeExchange.text = item.exchange
+        b.tvSurgeHitBadge.visibility = if (item.hitTarget) View.VISIBLE else View.GONE
+
+        val sign = if (item.change24hPct >= 0.0) "+" else ""
+        b.tvSurgeChange.text = "$sign${String.format(java.util.Locale.US, "%.2f", item.change24hPct)}%"
+        b.tvSurgeChange.setTextColor(
+            Color.parseColor(
+                when {
+                    item.hitTarget -> "#F0B90B"
+                    item.change24hPct >= 0.0 -> "#0ECB81"
+                    else -> "#F6465D"
+                }
+            )
+        )
+
+        b.tvSurgePrice.text = "现价：${FormatUtils.formatPrice(item.price)} USDT"
+        b.tvSurgeVol.text = "24h额：${FormatUtils.formatNotional(item.quoteVol24h)}"
+
+        b.btnSurgeOpenChart.setOnClickListener { onOpenChart(item.symbol) }
+        b.root.setOnClickListener { onOpenChart(item.symbol) }
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    class VH(val binding: ItemAltSurgeBinding) : RecyclerView.ViewHolder(binding.root)
 }
