@@ -42,8 +42,15 @@ jobs:
             echo ">>> Detected fixed release keystore secret -> building obfuscated signed Release APK"
             printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > /tmp/ganxi-release.jks
             export KEYSTORE_FILE="/tmp/ganxi-release.jks"
-            export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-            CERT_SHA256=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//; s/://g' | tr '[:lower:]' '[:upper:]')
+            # Strip accidental leading/trailing spaces or CR/LF copied from Notepad
+            export KEYSTORE_PASSWORD="$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            export KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            KEY_PW_CLEAN="$(printf '%s' "$KEY_PASSWORD" | tr -d '\r\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            export KEY_PASSWORD="${KEY_PW_CLEAN:-$KEYSTORE_PASSWORD}"
+
+            # Fail fast if keystore password or alias is wrong
+            KEYTOOL_OUT=$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS")
+            CERT_SHA256=$(printf '%s\n' "$KEYTOOL_OUT" | grep -m1 'SHA256:' | sed 's/.*SHA256:[[:space:]]*//; s/://g' | tr '[:lower:]' '[:upper:]')
             export EXPECTED_CERT_SHA256="$CERT_SHA256"
             echo ">>> Locked APK signature SHA256 fingerprint: ${CERT_SHA256:0:12}..."
             gradle -p /tmp/aoying-build assembleRelease --no-daemon --stacktrace
