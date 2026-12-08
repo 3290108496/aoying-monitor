@@ -802,7 +802,7 @@ class AltcoinRadarEngine(
     }
 
     /**
-     * 策略③：🕯️ 连续阳线（专抓 SOXSUSDT 这种无视 24h 涨跌正负的 15m 连续实阳起势）
+     * 策略③：🕯️ 连续阳线（宽容微阴换手 + 严控总回调占比，完全无视 24h 涨跌正负）
      */
     private fun evaluateConsecutiveGreen(
         cfg: AltRadarConfig,
@@ -820,59 +820,98 @@ class AltcoinRadarEngine(
         overlay: SmartMoneyOverlay,
         now: Long
     ): AltRadarSignal? {
-        val minCount = cfg.greenMinCount.coerceIn(3, 10)
-        // 从最新一根往前数连续收阳根数（允许最新一根刚开盘微平，或全部 close > open）
-        var streak = 0
-        for (i in candles15m.indices.reversed()) {
+        val minGreen = cfg.greenMinCount.coerceIn(3, 10)
+        val maxMinorReds = cfg.greenMaxMinorReds.coerceIn(0, 4)
+        val maxRedDropPct = cfg.greenMaxRedDropPct.coerceIn(0.1, 3.0)
+        val maxPullbackRatioPct = cfg.greenMaxPullbackRatioPct.coerceIn(5.0, 60.0)
+
+        // 从最新一根往前回溯最多 10 根，允许夹杂少量单根微阴（不连跌、不吞没前阳）
+        val collected = mutableListOf<Candle>()
+        var greenCount = 0
+        var minorRedCount = 0
+        var prevWasRed = false
+        val maxLookback = minOf(10, candles15m.size)
+        val startIdx = candles15m.size - 1
+        val endIdx = (candles15m.size - maxLookback).coerceAtLeast(0)
+
+        for (i in startIdx downTo endIdx) {
             val c = candles15m[i]
-            if (c.close > c.open) {
-                streak++
-            } else if (i == candles15m.lastIndex && c.open > 0.0 && ((c.close - c.open) / c.open) >= -0.0015) {
-                // 刚换 K 线瞬间允许 -0.15% 以内微抖，不打断前序已收盘连阳
-                continue
+            if (c.open <= 0.0) break
+            if (c.close >= c.open) {
+                if (c.close > c.open) greenCount++
+                collected.add(c)
+                prevWasRed = false
             } else {
-                break
+                val dropPct = ((c.open - c.close) / c.open) * 100.0
+                val prevCandleBefore = if (i > 0) candles15m[i - 1] else null
+                // 微阴线不得吞没前一根阳线的开盘价
+                val breaksPrevOpen = prevCandleBefore != null && prevCandleBefore.close > prevCandleBefore.open &&
+                    c.close < prevCandleBefore.open * 0.998
+                // 不允许连续两根阴线，不允许超幅阴线，不允许超微阴数量上限
+                if (prevWasRed || dropPct > maxRedDropPct || minorRedCount >= maxMinorReds || breaksPrevOpen) {
+                    break
+                }
+                minorRedCount++
+                collected.add(c)
+                prevWasRed = true
             }
         }
-        if (streak < minCount) return null
 
-        val streakSlice = candles15m.takeLast(streak.coerceAtMost(candles15m.size))
-        val startOpen = streakSlice.first().open
+        // 去掉头部（最早端）可能多收的微阴，确保整波从阳线启动
+        val wave = collected.reversed().dropWhile { it.close <= it.open }
+        val finalGreens = wave.count { it.close > it.open }
+        val finalReds = wave.count { it.close < it.open }
+        if (finalGreens < minGreen || wave.size < minGreen) return null
+
+        val startOpen = wave.first().open
         if (startOpen <= 0.0) return null
         val gainPct = ((item.price - startOpen) / startOpen) * 100.0
         if (gainPct < cfg.greenMinGainPct.coerceAtLeast(0.5)) return null
         if (oi1hPct < -1.5) return null
 
+        // 核心总回调硬限制：整波任意时刻从阶段高点的最大回撤 ≤ 本波总涨幅 × maxPullbackRatioPct%
+        var runningHigh = wave.first().high
+        var maxDrawdownPct = 0.0
+        for (c in wave) {
+            if (c.high > runningHigh) runningHigh = c.high
+            if (runningHigh > 0.0) {
+                val dd = ((runningHigh - c.close) / runningHigh) * 100.0
+                if (dd > maxDrawdownPct) maxDrawdownPct = dd
+            }
+        }
+        val pullbackRatioOfGain = if (gainPct > 0.0) (maxDrawdownPct / gainPct) * 100.0 else 100.0
+        if (pullbackRatioOfGain > maxPullbackRatioPct) return null
+
         var score = 0
         val tags = mutableListOf<String>()
 
-        // 1. 连续阳线根数（最高 35 分）
-        score += when {
-            streak >= 6 -> { tags.add("🕯️15m${streak}连阳"); 35 }
-            streak == 5 -> { tags.add("🕯️15m5连阳"); 28 }
-            else -> { tags.add("🕯️15m${streak}连阳"); 20 }
+        // 1. 阳线根数（最高 35 分；纯连阳满分，含微阴每根仅微扣 2 分）
+        val baseGreenScore = when {
+            finalGreens >= 6 -> 35
+            finalGreens == 5 -> 28
+            else -> 20
         }
+        score += (baseGreenScore - finalReds * 2).coerceAtLeast(14)
+        val streakTag = if (finalReds == 0) {
+            "🕯️15m${finalGreens}纯连阳"
+        } else {
+            "🕯️15m${finalGreens}阳${finalReds}微阴"
+        }
+        tags.add(streakTag)
 
-        // 2. 实体步步推进（收盘价递增 + 低点不破前低，最高 20 分）
-        var closeUp = 0
-        var lowUp = 0
-        for (i in 1 until streakSlice.size) {
-            if (streakSlice[i].close >= streakSlice[i - 1].close) closeUp++
-            if (streakSlice[i].low >= streakSlice[i - 1].low * 0.996) lowUp++
-        }
-        val pairs = (streakSlice.size - 1).coerceAtLeast(1)
-        if (closeUp == pairs && lowUp >= pairs - 1) {
+        // 2. 推进与低回撤控制（最高 20 分）
+        if (pullbackRatioOfGain <= 15.0) {
             score += 20
-            tags.add("步步推进+${String.format(Locale.US, "%.1f", gainPct)}%")
-        } else if (closeUp >= pairs - 1) {
+            tags.add("极低回调+${String.format(Locale.US, "%.1f", gainPct)}%")
+        } else {
             score += 12
-            tags.add("连阳+${String.format(Locale.US, "%.1f", gainPct)}%")
+            tags.add("稳步推进+${String.format(Locale.US, "%.1f", gainPct)}%")
         }
 
         // 3. 量能递增 + 1h OI 配合（最高 25 分）
-        val preSlice = candles15m.dropLast(streakSlice.size).takeLast(4)
+        val preSlice = candles15m.dropLast(wave.size).takeLast(4)
         val preAvgVol = preSlice.map { it.quoteVol }.average().coerceAtLeast(1.0)
-        val curAvgVol = streakSlice.map { it.quoteVol }.average()
+        val curAvgVol = wave.map { it.quoteVol }.average()
         if (preSlice.isNotEmpty() && curAvgVol / preAvgVol >= 1.3) {
             score += 12
             tags.add("放量${String.format(Locale.US, "%.1f", curAvgVol / preAvgVol)}x")
@@ -882,10 +921,11 @@ class AltcoinRadarEngine(
             oi1hPct >= 0.0 -> { score += 7; tags.add("OI稳+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
         }
 
-        // 4. 实体饱满度（最高 10 分）
-        val avgBodyRatio = streakSlice.map { c ->
+        // 4. 阳线实体饱满度（最高 10 分）
+        val greenCandles = wave.filter { it.close > it.open }
+        val avgBodyRatio = greenCandles.map { c ->
             val range = (c.high - c.low).coerceAtLeast(1e-9)
-            abs(c.close - c.open) / range
+            (c.close - c.open) / range
         }.average()
         if (avgBodyRatio >= 0.55) {
             score += 10
@@ -912,7 +952,7 @@ class AltcoinRadarEngine(
             volRatio = volRatio,
             fundingRatePct = fundingPct,
             vsBtcPct = vsBtcPct,
-            refStopLossPrice = streakSlice.takeLast(3).minOf { it.low } * 0.99,
+            refStopLossPrice = wave.takeLast(3).minOf { it.low } * 0.99,
             refTargetHighPrice = structure.resistancePrice,
             supportPrice = structure.supportPrice,
             supportLabel = structure.supportLabel,

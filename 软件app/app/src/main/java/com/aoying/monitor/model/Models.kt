@@ -259,6 +259,9 @@ data class AltRadarConfig(
     // 连续阳线专属自定义参数
     val greenMinCount: Int = 4,
     val greenMinGainPct: Double = 2.0,
+    val greenMaxMinorReds: Int = 2,
+    val greenMaxRedDropPct: Double = 0.6,
+    val greenMaxPullbackRatioPct: Double = 25.0,
     // 横盘吸筹专属自定义参数
     val accumMax4hAmpPct: Double = 6.5,
     val accumMinOiPct: Double = 10.0

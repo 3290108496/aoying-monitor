@@ -1519,12 +1519,15 @@ class MainActivity : AppCompatActivity() {
         val etSteadyAmp = makeField("最大单根振幅限制（%）", "超过该振幅视为暴力插针而非慢牛，默认 8.5%", fmtNum(cfg.steadyMaxSingleAmpPct), true)
 
         // ==================== 分区 4：🕯️ 连续阳线 ====================
-        addSectionHeader("四、🕯️ 连续阳线 检测参数（无视24h涨跌）", "#4ADE80")
+        addSectionHeader("四、🕯️ 连续阳线 检测参数（宽容微阴换手 + 严控总回调）", "#4ADE80")
         val (rGreen, swGreen) = makeSwitchRow("启用 🕯️ 连续阳线策略（专抓 SOXSUSDT 形态）", cfg.enableConsecutiveGreen)
         root.addView(rGreen)
 
-        val etGreenMinCnt = makeField("最少连续收阳根数（3~10 根 15m）", "连续多少根 15m 实打实收阳才触发，默认 4 根(1小时)", cfg.greenMinCount.toString(), false)
-        val etGreenMinGain = makeField("连阳最小累计涨幅（%）", "连阳这段时间累计至少涨多少，默认 2.0%（防死鱼微阳）", fmtNum(cfg.greenMinGainPct), true)
+        val etGreenMinCnt = makeField("最少阳线根数（3~10 根 15m）", "整波连阳里至少有几根实打实的阳线，默认 4 根", cfg.greenMinCount.toString(), false)
+        val etGreenMinGain = makeField("连阳最小累计涨幅（%）", "整波连阳累计至少涨多少，默认 2.0%（防死鱼微阳）", fmtNum(cfg.greenMinGainPct), true)
+        val etGreenMaxReds = makeField("允许夹杂最多微阴根数（0~4 根）", "中途允许换手小阴线根数（不连跌），填 0=严格纯连阳，默认 2", cfg.greenMaxMinorReds.toString(), false)
+        val etGreenMaxDrop = makeField("单根微阴最大跌幅上限（%）", "超过该跌幅的阴线直接打断连阳，默认 0.6%", fmtNum(cfg.greenMaxRedDropPct), true)
+        val etGreenMaxPb = makeField("整波最大允许回调占比（%）", "中途回撤占本波总涨幅的上限，防深幅震荡，默认 25%", fmtNum(cfg.greenMaxPullbackRatioPct), true)
 
         // ==================== 分区 5：🤫 横盘吸筹 ====================
         addSectionHeader("五、🤫 横盘吸筹 检测参数（阶段1提前潜伏）", "#C084FC")
@@ -1539,7 +1542,7 @@ class MainActivity : AppCompatActivity() {
             etVol.setText("3"); etScore.setText("70"); etIgnOi.setText("1.5"); etIgnVol.setText("1.5")
             etSteadyN.setText("4"); etSteadyGreen.setText("4"); etSteadyMinG.setText("2"); etSteadyMaxG.setText("12")
             etSteadyR2.setText("0.78"); etSteadyAmp.setText("7")
-            etGreenMinCnt.setText("4"); etGreenMinGain.setText("1.5")
+            etGreenMinCnt.setText("4"); etGreenMinGain.setText("1.5"); etGreenMaxReds.setText("2"); etGreenMaxDrop.setText("0.7"); etGreenMaxPb.setText("30")
             etAccumAmp.setText("7.5"); etAccumOi.setText("8")
             Toast.makeText(this, "已填入「⚡ 极早潜伏」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
@@ -1549,7 +1552,7 @@ class MainActivity : AppCompatActivity() {
             etIgnMin24.setText("-20"); etIgnMax24.setText("25"); etIgnMin15m.setText("0.8"); etIgnOi.setText("2"); etIgnVol.setText("1.8")
             etSteadyN.setText("6"); etSteadyGreen.setText("5"); etSteadyMinG.setText("2.5"); etSteadyMaxG.setText("18")
             etSteadyR2.setText("0.80"); etSteadyAmp.setText("8.5")
-            etGreenMinCnt.setText("4"); etGreenMinGain.setText("2")
+            etGreenMinCnt.setText("4"); etGreenMinGain.setText("2"); etGreenMaxReds.setText("2"); etGreenMaxDrop.setText("0.6"); etGreenMaxPb.setText("25")
             etAccumAmp.setText("6.5"); etAccumOi.setText("10")
             Toast.makeText(this, "已恢复「⚖️ 默认均衡」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
@@ -1557,7 +1560,7 @@ class MainActivity : AppCompatActivity() {
             etVol.setText("10"); etScore.setText("80"); etIgnMin15m.setText("1.2"); etIgnOi.setText("5"); etIgnVol.setText("2.5")
             etSteadyN.setText("6"); etSteadyGreen.setText("6"); etSteadyMinG.setText("3.5"); etSteadyMaxG.setText("16")
             etSteadyR2.setText("0.88"); etSteadyAmp.setText("6.5")
-            etGreenMinCnt.setText("5"); etGreenMinGain.setText("3")
+            etGreenMinCnt.setText("5"); etGreenMinGain.setText("3"); etGreenMaxReds.setText("1"); etGreenMaxDrop.setText("0.4"); etGreenMaxPb.setText("18")
             etAccumAmp.setText("5"); etAccumOi.setText("15")
             Toast.makeText(this, "已填入「🛡️ 严选高胜率」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
@@ -1587,6 +1590,9 @@ class MainActivity : AppCompatActivity() {
 
                 val gCnt = (etGreenMinCnt.text.toString().trim().toIntOrNull() ?: 4).coerceIn(3, 10)
                 val gGain = (etGreenMinGain.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 30.0)
+                val gReds = (etGreenMaxReds.text.toString().trim().toIntOrNull() ?: 2).coerceIn(0, 4)
+                val gDrop = (etGreenMaxDrop.text.toString().trim().toDoubleOrNull() ?: 0.6).coerceIn(0.1, 3.0)
+                val gPb = (etGreenMaxPb.text.toString().trim().toDoubleOrNull() ?: 25.0).coerceIn(5.0, 60.0)
                 val aAmp = (etAccumAmp.text.toString().trim().toDoubleOrNull() ?: 6.5).coerceIn(2.0, 20.0)
                 val aOi = (etAccumOi.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(3.0, 100.0)
 
@@ -1618,6 +1624,9 @@ class MainActivity : AppCompatActivity() {
                         steadyMaxSingleAmpPct = stAmp,
                         greenMinCount = gCnt,
                         greenMinGainPct = gGain,
+                        greenMaxMinorReds = gReds,
+                        greenMaxRedDropPct = gDrop,
+                        greenMaxPullbackRatioPct = gPb,
                         accumMax4hAmpPct = aAmp,
                         accumMinOiPct = aOi
                     )

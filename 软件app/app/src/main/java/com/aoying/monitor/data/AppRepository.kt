@@ -565,6 +565,7 @@ class AppRepository private constructor(context: Context) {
             val legacyVib = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true
             val hasV155 = raw.contains("ignMin24hPct")
             val hasV156 = raw.contains("greenMinCount")
+            val hasV157 = raw.contains("greenMaxMinorReds")
             parsed.copy(
                 dataSource = if (raw.contains("dataSource") && parsed.dataSource != null) parsed.dataSource else RadarDataSource.DUAL,
                 pollIntervalSec = if (raw.contains("pollIntervalSec")) parsed.pollIntervalSec.coerceIn(15, 300) else 30,
@@ -594,6 +595,9 @@ class AppRepository private constructor(context: Context) {
                 steadyMaxSingleAmpPct = if (hasV155) parsed.steadyMaxSingleAmpPct.coerceIn(2.0, 30.0) else 8.5,
                 greenMinCount = if (hasV156) parsed.greenMinCount.coerceIn(3, 10) else 4,
                 greenMinGainPct = if (hasV156) parsed.greenMinGainPct.coerceIn(0.5, 30.0) else 2.0,
+                greenMaxMinorReds = if (hasV157) parsed.greenMaxMinorReds.coerceIn(0, 4) else 2,
+                greenMaxRedDropPct = if (hasV157) parsed.greenMaxRedDropPct.coerceIn(0.1, 3.0) else 0.6,
+                greenMaxPullbackRatioPct = if (hasV157) parsed.greenMaxPullbackRatioPct.coerceIn(5.0, 60.0) else 25.0,
                 accumMax4hAmpPct = if (hasV156) parsed.accumMax4hAmpPct.coerceIn(2.0, 20.0) else 6.5,
                 accumMinOiPct = if (hasV156) parsed.accumMinOiPct.coerceIn(3.0, 100.0) else 10.0
             )
