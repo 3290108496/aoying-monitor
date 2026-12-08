@@ -37,7 +37,11 @@ class AltcoinSurgeEngine(
         val lastAlertPct: Double
     )
 
-    private val alertRecordMap = ConcurrentHashMap<String, SurgeAlertRecord>()
+    private data class PricePoint(
+        val ts: Long,
+        val price: Double,
+        val quoteVol24h: Double
+    )
 
     @Volatile
     private var scanning = false
@@ -113,10 +117,51 @@ class AltcoinSurgeEngine(
             }
 
             val targetPct = cfg.targetGainPct.coerceAtLeast(1.0)
-            val sortedCoins = mergedMap.values
-                .sortedByDescending { it.change24hPct }
-                .take(60)
-                .map { r ->
+            val rapidWinMs = cfg.rapidWindowMinutes.coerceIn(1, 30) * 60_000L
+            val rapidTargetPct = cfg.rapidGainPct.coerceAtLeast(1.0)
+            val maxRetainMs = 31 * 60_000L
+
+            // 更新每个币种的滑动价格队列，并计算短线极速爆拉幅度（完全无视 24h 涨跌正负）
+            val allEvaluated = ArrayList<AltSurgeCoin>(mergedMap.size)
+            for (r in mergedMap.values) {
+                val histKey = "${r.exchange}:${r.baseCoin}"
+                val deque = priceHistoryMap.computeIfAbsent(histKey) { ArrayDeque(48) }
+                var rapidGainPct = 0.0
+                var hitRapid = false
+
+                synchronized(deque) {
+                    // 清理超过 31 分钟的老快照
+                    while (deque.isNotEmpty() && now - deque.first().ts > maxRetainMs) {
+                        deque.removeFirst()
+                    }
+                    // 在窗口内查找早于当前时间的最低价和最高价
+                    if (deque.isNotEmpty()) {
+                        var minPt: PricePoint? = null
+                        var maxPrice = r.price
+                        for (pt in deque) {
+                            if (now - pt.ts <= rapidWinMs) {
+                                if (minPt == null || pt.price < minPt.price) minPt = pt
+                                if (pt.price > maxPrice) maxPrice = pt.price
+                            }
+                        }
+                        if (minPt != null && minPt.price > 0.0 && r.price > minPt.price) {
+                            val gain = ((r.price - minPt.price) / minPt.price) * 100.0
+                            rapidGainPct = gain
+                            // 三重防假针校验：1) 达到目标涨幅；2) 距窗口高点回撤不超过本次涨幅的40%（防墓碑针）；3) 成交额有增长或达标
+                            val totalRise = (maxPrice - minPt.price).coerceAtLeast(1e-9)
+                            val pullbackRatio = (maxPrice - r.price).coerceAtLeast(0.0) / totalRise
+                            val volValid = r.quoteVol24h >= minPt.quoteVol24h * 0.999
+                            if (cfg.enableRapidPump && gain >= rapidTargetPct && pullbackRatio <= 0.40 && volValid) {
+                                hitRapid = true
+                            }
+                        }
+                    }
+                    deque.addLast(PricePoint(now, r.price, r.quoteVol24h))
+                    if (deque.size > 160) deque.removeFirst()
+                }
+
+                val hit24h = cfg.enable24hSurge && r.change24hPct >= targetPct
+                allEvaluated.add(
                     AltSurgeCoin(
                         symbol = r.symbol,
                         baseCoin = r.baseCoin,
@@ -124,12 +169,26 @@ class AltcoinSurgeEngine(
                         price = r.price,
                         change24hPct = r.change24hPct,
                         quoteVol24h = r.quoteVol24h,
-                        hitTarget = r.change24hPct >= targetPct,
+                        hitTarget = hit24h,
+                        rapidGainPct = rapidGainPct,
+                        hitRapidPump = hitRapid,
                         updatedAt = now
                     )
-                }
+                )
+            }
 
-            val hitCoins = sortedCoins.filter { it.hitTarget }
+            // 命中极速爆拉或 24h 妖币的置顶展示，其余按 24h 涨幅排序
+            val sortedCoins = allEvaluated
+                .sortedWith(
+                    compareByDescending<AltSurgeCoin> { it.hitRapidPump }
+                        .thenByDescending { it.hitTarget }
+                        .thenByDescending { if (it.hitRapidPump) it.rapidGainPct else it.change24hPct }
+                )
+                .take(60)
+
+            val hit24hCoins = allEvaluated.filter { it.hitTarget }
+            val hitRapidCoins = allEvaluated.filter { it.hitRapidPump }
+            val totalHitCount = allEvaluated.count { it.hitTarget || it.hitRapidPump }
             val sourceText = if (sourcesOk.contains("CoinGlass")) {
                 "CoinGlass + ${sourcesOk.filter { it != "CoinGlass" }.size}所聚合"
             } else {
@@ -141,48 +200,88 @@ class AltcoinSurgeEngine(
                 it.copy(
                     sourceLabel = sourceText,
                     scannedCount = mergedMap.size,
-                    hitCount = hitCoins.size,
+                    hitCount = totalHitCount,
                     lastScanAt = now,
                     scanning = false,
                     errorMsg = ""
                 )
             }
 
-            // 触发涨幅异常报警（仅当总开关开启时发通知）
+            // 触发异常报警（仅当总开关开启时发通知）
             if (cfg.enabled) {
-                val cooldownMs = cfg.cooldownMinutes.coerceIn(1, 1440) * 60_000L
-                val stepPct = cfg.stepRepeatPct.coerceAtLeast(0.0)
-                for (coin in hitCoins) {
-                    val prev = alertRecordMap[coin.baseCoin]
-                    val shouldNotify = if (prev == null) {
-                        true
-                    } else {
-                        val cooldownPassed = (now - prev.lastAlertAt) >= cooldownMs
-                        val stepReached = stepPct > 0.0 && coin.change24hPct >= prev.lastAlertPct + stepPct
-                        cooldownPassed || stepReached
-                    }
-                    if (!shouldNotify) continue
+                // 1. ⚡ 极速爆拉报警（独立冷却 + 再多拉 +10% 追报）
+                if (cfg.enableRapidPump) {
+                    val rapidCdMs = cfg.rapidCooldownMinutes.coerceIn(1, 720) * 60_000L
+                    for (coin in hitRapidCoins) {
+                        val key = "RAPID:${coin.baseCoin}"
+                        val prev = rapidAlertRecordMap[key]
+                        val shouldNotify = if (prev == null) {
+                            true
+                        } else {
+                            (now - prev.lastAlertAt) >= rapidCdMs || coin.rapidGainPct >= prev.lastAlertPct + 10.0
+                        }
+                        if (!shouldNotify) continue
 
-                    alertRecordMap[coin.baseCoin] = SurgeAlertRecord(now, coin.change24hPct)
+                        rapidAlertRecordMap[key] = SurgeAlertRecord(now, coin.rapidGainPct)
 
-                    val pctStr = String.format(Locale.US, "+%.2f%%", coin.change24hPct)
-                    val volMillion = String.format(Locale.US, "%.1f", coin.quoteVol24h / 1_000_000.0)
-                    val title = "📈 涨幅异动 | ${coin.baseCoin} 24h $pctStr"
-                    val body = buildString {
-                        append("合约盘口：${coin.exchange} · ${coin.symbol}")
-                        append("\n最新价：${FormatUtils.formatPrice(coin.price)} USDT")
-                        append("\n24h 涨幅：$pctStr（已达设定阈值 ≥ +${fmtClean(targetPct)}%）")
-                        append("\n24h 成交额：${volMillion}万 U")
-                        append("\n时间：${FormatUtils.formatTimeShort(now)}")
+                        val rapidStr = String.format(Locale.US, "+%.2f%%", coin.rapidGainPct)
+                        val chg24Str = String.format(Locale.US, "%+.2f%%", coin.change24hPct)
+                        val volMillion = String.format(Locale.US, "%.1f", coin.quoteVol24h / 1_000_000.0)
+                        val title = "⚡ 极速爆拉 | ${coin.baseCoin} (${coin.exchange}) ${cfg.rapidWindowMinutes}分 $rapidStr"
+                        val body = buildString {
+                            append("合约盘口：${coin.exchange} · ${coin.symbol}")
+                            append("\n最新价：${FormatUtils.formatPrice(coin.price)} USDT")
+                            append("\n${cfg.rapidWindowMinutes}分钟爆拉：$rapidStr（阈值 ≥ +${fmtClean(rapidTargetPct)}%）")
+                            append("\n24h 涨跌：$chg24Str · 24h 成交额：${volMillion}万 U")
+                            append("\n时间：${FormatUtils.formatTimeShort(now)}")
+                        }
+                        AlertNotifier.dispatchAlert(
+                            context = context,
+                            type = "alt_surge",
+                            symbol = coin.symbol,
+                            title = title,
+                            body = body,
+                            cgMode = "tv"
+                        )
                     }
-                    AlertNotifier.dispatchAlert(
-                        context = context,
-                        type = "alt_surge",
-                        symbol = coin.symbol,
-                        title = title,
-                        body = body,
-                        cgMode = "tv"
-                    )
+                }
+
+                // 2. 🔥 24h 妖币涨幅榜报警
+                if (cfg.enable24hSurge) {
+                    val cooldownMs = cfg.cooldownMinutes.coerceIn(1, 1440) * 60_000L
+                    val stepPct = cfg.stepRepeatPct.coerceAtLeast(0.0)
+                    for (coin in hit24hCoins) {
+                        val prev = alertRecordMap[coin.baseCoin]
+                        val shouldNotify = if (prev == null) {
+                            true
+                        } else {
+                            val cooldownPassed = (now - prev.lastAlertAt) >= cooldownMs
+                            val stepReached = stepPct > 0.0 && coin.change24hPct >= prev.lastAlertPct + stepPct
+                            cooldownPassed || stepReached
+                        }
+                        if (!shouldNotify) continue
+
+                        alertRecordMap[coin.baseCoin] = SurgeAlertRecord(now, coin.change24hPct)
+
+                        val pctStr = String.format(Locale.US, "+%.2f%%", coin.change24hPct)
+                        val volMillion = String.format(Locale.US, "%.1f", coin.quoteVol24h / 1_000_000.0)
+                        val title = "📈 涨幅异动 | ${coin.baseCoin} 24h $pctStr"
+                        val body = buildString {
+                            append("合约盘口：${coin.exchange} · ${coin.symbol}")
+                            append("\n最新价：${FormatUtils.formatPrice(coin.price)} USDT")
+                            append("\n24h 涨幅：$pctStr（已达设定阈值 ≥ +${fmtClean(targetPct)}%）")
+                            append("\n24h 成交额：${volMillion}万 U")
+                            append("\n时间：${FormatUtils.formatTimeShort(now)}")
+                        }
+                        AlertNotifier.dispatchAlert(
+                            context = context,
+                            type = "alt_surge",
+                            symbol = coin.symbol,
+                            title = title,
+                            body = body,
+                            cgMode = "tv"
+                        )
+                    }
                 }
             }
 
@@ -371,6 +470,10 @@ class AltcoinSurgeEngine(
     }
 
     companion object {
+        private val alertRecordMap = ConcurrentHashMap<String, SurgeAlertRecord>()
+        private val rapidAlertRecordMap = ConcurrentHashMap<String, SurgeAlertRecord>()
+        private val priceHistoryMap = ConcurrentHashMap<String, ArrayDeque<PricePoint>>()
+
         private val MAJOR_COINS = setOf(
             "BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "DOGE", "LTC", "TRX",
             "LINK", "DOT", "AVAX", "BCH", "SUI", "TON", "SHIB", "UNI", "ATOM"

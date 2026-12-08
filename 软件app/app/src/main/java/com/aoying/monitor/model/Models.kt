@@ -210,6 +210,7 @@ data class MonitorRuntimeStatus(
 
 enum class AltStrategyType(val label: String, val shortLabel: String) {
     IGNITION("🚀 主升点火", "主升点火"),
+    STEADY_CLIMB("🚜 推土机慢牛", "推土机慢牛"),
     PULLBACK("🧲 回踩接多", "回踩接多")
 }
 
@@ -218,10 +219,12 @@ data class AltRadarConfig(
     val minVolume24hMillion: Double = 15.0,
     val alertScoreThreshold: Int = 75,
     val enableIgnition: Boolean = true,
-    val enablePullback: Boolean = true,
+    val enableSteadyClimb: Boolean = true,
+    val enablePullback: Boolean = false,
     val pushAlertEnabled: Boolean = true,
     val vibrateEnabled: Boolean = true,
     val ignitionVibrateEnabled: Boolean = true,
+    val steadyClimbVibrateEnabled: Boolean = true,
     val pullbackVibrateEnabled: Boolean = true,
     val cooldownMinutes: Int = 30,
     val btcRedLightFilter: Boolean = true
@@ -280,9 +283,14 @@ data class AltRadarStatus(
 
 data class AltSurgeConfig(
     val enabled: Boolean = true,
+    val enable24hSurge: Boolean = true,
     val targetGainPct: Double = 100.0,
+    val enableRapidPump: Boolean = true,
+    val rapidWindowMinutes: Int = 5,
+    val rapidGainPct: Double = 10.0,
+    val rapidCooldownMinutes: Int = 15,
     val pollIntervalSec: Int = 15,
-    val minVolume24hMillion: Double = 2.0,
+    val minVolume24hMillion: Double = 1.0,
     val cooldownMinutes: Int = 60,
     val stepRepeatPct: Double = 50.0,
     val excludeMajors: Boolean = true,
@@ -297,6 +305,8 @@ data class AltSurgeCoin(
     val change24hPct: Double,
     val quoteVol24h: Double,
     val hitTarget: Boolean,
+    val rapidGainPct: Double = 0.0,
+    val hitRapidPump: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )
 

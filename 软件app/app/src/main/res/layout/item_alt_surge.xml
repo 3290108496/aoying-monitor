@@ -55,8 +55,22 @@
             android:background="#40F0B90B"
             android:paddingHorizontal="6dp"
             android:paddingVertical="1.5dp"
-            android:text="🔥 已达标"
+            android:text="🔥 24h达标"
             android:textColor="#F0B90B"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/tvSurgeRapidBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:background="#330ECB81"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="1.5dp"
+            android:text="⚡ 爆拉"
+            android:textColor="#34D399"
             android:textSize="10sp"
             android:textStyle="bold"
             android:visibility="gone" />

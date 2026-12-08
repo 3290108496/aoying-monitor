@@ -126,8 +126,8 @@ class AltcoinRadarEngine(
                     t.price > 0.0
             }
 
-            // Pick Top 10 candidates for Stage 2 deep analysis (主升点火专属，零 429 风险)
-            val uniqueCandidates = if (cfg.enableIgnition) {
+            // Pick Top candidates for Stage 2 deep analysis (主升点火 + 推土机慢牛，合并去重最多 10 个零 429 风险)
+            val ignitionCandidates = if (cfg.enableIgnition) {
                 eligible.filter { it.chg24hPct in -5.0..22.0 }
                     .sortedByDescending { t ->
                         val nearHighBonus = if (t.high24h > 0.0) (t.price / t.high24h) * 20.0 else 0.0
@@ -136,8 +136,23 @@ class AltcoinRadarEngine(
                         val momentum = t.chg24hPct.coerceIn(-2.0, 18.0) * 0.9
                         nearHighBonus + negFundBonus + volScore + momentum
                     }
-                    .take(10)
+                    .take(6)
             } else emptyList()
+
+            val steadyCandidates = if (cfg.enableSteadyClimb) {
+                eligible.filter { it.chg24hPct in 3.0..22.0 }
+                    .sortedByDescending { t ->
+                        val nearHighBonus = if (t.high24h > 0.0) (t.price / t.high24h) * 24.0 else 0.0
+                        val idealGainBonus = 12.0 - abs(t.chg24hPct - 10.0) * 0.8
+                        val volScore = ln(t.quoteVol24h / 1_000_000.0 + 1.0) * 3.5
+                        nearHighBonus + idealGainBonus + volScore
+                    }
+                    .take(6)
+            } else emptyList()
+
+            val uniqueCandidates = (ignitionCandidates + steadyCandidates)
+                .distinctBy { it.symbol }
+                .take(10)
 
             val signals = mutableListOf<AltRadarSignal>()
             val now = System.currentTimeMillis()
@@ -171,11 +186,19 @@ class AltcoinRadarEngine(
                 val structure = analyzeStructure(item.price, candles1h, candles15m)
                 val liqAnalysis = analyzeLiquidationClusters(item.price, candles1h, candles15m, fundingPct)
 
-                // Strategy: 🚀 主升点火（含支撑/压力 + 500档流动性池 + 爆仓热力）
+                // Strategy 1: 🚀 主升点火（含支撑/压力 + 500档流动性池 + 爆仓热力）
                 if (cfg.enableIgnition && item.chg24hPct in -5.0..22.0) {
                     evaluateIgnition(
                         item, curCandle, cur15mPct, oi15mPct, volRatio, fundingPct, vsBtcPct,
                         takerBuyPct, depthSnap, liqAnalysis, structure, now
+                    )?.let { signals.add(it) }
+                }
+
+                // Strategy 2: 🚜 推土机慢牛（15m 稳步碎步爬升前期探测，R²≥0.85）
+                if (cfg.enableSteadyClimb && item.chg24hPct in 3.0..22.0 && candles15m.size >= 12) {
+                    evaluateSteadyClimb(
+                        item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct, vsBtcPct,
+                        takerBuyPct, structure, depthSnap, liqAnalysis, now
                     )?.let { signals.add(it) }
                 }
             }
@@ -226,7 +249,11 @@ class AltcoinRadarEngine(
                 )
 
                 if (cfg.enabled && cfg.pushAlertEnabled) {
-                    val alertType = if (sig.strategy == AltStrategyType.IGNITION) "alt_ignition" else "alt_pullback"
+                    val alertType = when (sig.strategy) {
+                        AltStrategyType.IGNITION -> "alt_ignition"
+                        AltStrategyType.STEADY_CLIMB -> "alt_steady"
+                        AltStrategyType.PULLBACK -> "alt_pullback"
+                    }
                     val title = "${sig.strategy.label} | ${sig.symbol} (${sig.score}分)"
                     val body = buildString {
                         append("现价：${FormatUtils.formatPrice(sig.price)} USDT (24h ${fmtSigned(sig.change24hPct)}%)")
@@ -353,11 +380,13 @@ class AltcoinRadarEngine(
         )
     }
 
-    private fun evaluatePullback(
+    /**
+     * 策略②：🚜 推土机慢牛（15m 稳定爬升前期探测）
+     * 专抓前面横盘死鱼、刚走出 5~8 根 15m 碎步连阳（总涨幅 4%~18%）、线性拟合度 R²≥0.85 的庄家控盘慢牛前期
+     */
+    private fun evaluateSteadyClimb(
         item: RawTicker24h,
         candles15m: List<Candle>,
-        cur: Candle,
-        prev: Candle,
         cur15mPct: Double,
         oi1hPct: Double,
         volRatio: Double,
@@ -369,138 +398,110 @@ class AltcoinRadarEngine(
         liq: LiquidationAnalysis,
         now: Long
     ): AltRadarSignal? {
-        val high4h = candles15m.maxOfOrNull { it.high } ?: return null
-        if (high4h <= 0.0) return null
-        val pullbackPct = ((high4h - item.price) / high4h) * 100.0
-        if (pullbackPct !in 2.0..13.5) return null
+        if (candles15m.size < 12) return null
+        val recent6 = candles15m.takeLast(6)
+        val recent8 = candles15m.takeLast(8)
+        val baseSlice = candles15m.dropLast(6).takeLast(6)
 
-        // Anti-falling-knife filter
-        if (cur.close < prev.low * 0.992) return null
+        // 1. 前期防追高硬门槛：近 6 根 15m 累计涨幅锁死在 +4% ~ +18%
+        val startPrice = recent6.first().open
+        if (startPrice <= 0.0) return null
+        val gain6Pct = ((item.price - startPrice) / startPrice) * 100.0
+        if (gain6Pct !in 4.0..18.0) return null
 
-        // Do not catch below Fib 0.65 (broken trend)
-        if (structure.fib618 > 0.0 && item.price < structure.fib618 * 0.985) return null
+        // 2. 排除单根暴力插针脉冲（单根振幅 > 8% 归极速爆拉，不归稳步推土机）
+        val hasSpikeCandle = recent6.any { c ->
+            c.open > 0.0 && ((c.high - c.low) / c.open) * 100.0 > 8.5
+        }
+        if (hasSpikeCandle) return null
+
+        // 不允许最近出现深度大阴线破坏趋势
+        val hasHeavyDump = recent6.any { c ->
+            c.open > 0.0 && ((c.close - c.open) / c.open) * 100.0 <= -1.6
+        }
+        if (hasHeavyDump) return null
 
         var score = 0
         val tags = mutableListOf<String>()
 
-        // 1. Real Support Confluence (max 28): S/R Flip / 1h EMA20 / Fib 0.382-0.5
-        val distToSupportPct = if (structure.supportPrice > 0.0) {
-            abs(item.price - structure.supportPrice) / structure.supportPrice * 100.0
-        } else 99.0
-        val distToEmaPct = if (structure.ema20_1h > 0.0) {
-            abs(item.price - structure.ema20_1h) / structure.ema20_1h * 100.0
-        } else 99.0
-        val inFibGolden = structure.fib382 > 0.0 && structure.fib500 > 0.0 &&
-            item.price in (structure.fib500 * 0.99)..(structure.fib382 * 1.015)
-
+        // 维度 1：碎步连阳率（最高 30 分）
+        val green6 = recent6.count { it.close >= it.open }
+        val green8 = recent8.count { it.close >= it.open }
         when {
-            distToSupportPct <= 1.5 -> {
-                score += 24
-                tags.add("踩${structure.supportLabel}")
-            }
-            distToEmaPct <= 1.5 -> {
-                score += 20
-                tags.add("踩1h EMA20")
-            }
-            inFibGolden -> {
-                score += 18
-                tags.add("Fib黄金回撤")
-            }
-            pullbackPct in 3.5..8.5 -> {
-                score += 12
-                tags.add("回踩-${String.format(Locale.US, "%.1f", pullbackPct)}%")
-            }
+            green6 == 6 -> { score += 30; tags.add("15m六连阳") }
+            green6 >= 5 -> { score += 24; tags.add("近6根${green6}阳") }
+            green8 >= 6 -> { score += 18; tags.add("近8根${green8}阳") }
+            else -> return null
         }
 
-        // 2. 1h OI lock-in (whales staying long) (max 22)
+        // 维度 2：线性回归拟合度 R² + 低点步步抬高（最高 30 分）
+        val r2 = calcLinearRegressionR2(recent6.map { it.close })
+        var higherLowSteps = 0
+        for (i in 1 until recent6.size) {
+            if (recent6[i].low >= recent6[i - 1].low * 0.997) higherLowSteps++
+        }
         when {
-            oi1hPct >= 0.0 -> { score += 22; tags.add("OI锁仓+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
-            oi1hPct >= -2.0 -> { score += 14; tags.add("OI稳${String.format(Locale.US, "%.1f", oi1hPct)}%") }
-            oi1hPct >= -4.0 -> { score += 6 }
+            r2 >= 0.90 && higherLowSteps >= 4 -> {
+                score += 30
+                tags.add("推土机R²=${String.format(Locale.US, "%.2f", r2)}")
+            }
+            r2 >= 0.85 && higherLowSteps >= 3 -> {
+                score += 22
+                tags.add("稳步抬高R²=${String.format(Locale.US, "%.2f", r2)}")
+            }
+            r2 >= 0.78 && higherLowSteps >= 3 -> {
+                score += 14
+                tags.add("阶梯上行")
+            }
+            else -> return null
         }
 
-        // 3. Volume contraction on pullback (max 14)
-        val peakIdx = candles15m.indices.maxByOrNull { candles15m[it].high } ?: 0
-        val pumpStart = (peakIdx - 2).coerceAtLeast(0)
-        val pumpAvgVol = candles15m.subList(pumpStart, peakIdx + 1).map { it.quoteVol }.average().coerceAtLeast(1.0)
-        val pullbackAvgVol = (cur.quoteVol + prev.quoteVol) / 2.0
-        val shrinkRatio = pullbackAvgVol / pumpAvgVol
+        // 维度 3：温和放量 + 1h OI 持续流入 + 主动买盘（最高 25 分）
+        val baseAvgVol = baseSlice.map { it.quoteVol }.average().coerceAtLeast(1.0)
+        val climbAvgVol = recent6.map { it.quoteVol }.average()
+        val mildVolRatio = climbAvgVol / baseAvgVol
+        if (mildVolRatio in 1.3..5.0) {
+            score += 10
+            tags.add("温和放量${String.format(Locale.US, "%.1f", mildVolRatio)}x")
+        }
         when {
-            shrinkRatio < 0.60 -> { score += 14; tags.add("缩量洗盘") }
-            shrinkRatio < 0.80 -> { score += 8; tags.add("量能收敛") }
+            oi1hPct >= 5.0 -> { score += 10; tags.add("OI+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
+            oi1hPct >= 2.0 -> { score += 6; tags.add("OI稳增+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
         }
-
-        // 4. 500-Level Orderbook Liquidity Pool + Taker Buy Anti-Spoofing (max +16 / -12)
-        var effectiveResPrice = structure.resistancePrice.coerceAtLeast(high4h)
-        var effectiveResLabel = structure.resistanceLabel.ifBlank { "4h前高" }
-        if (depth != null) {
-            if (depth.bidAskRatio >= 1.5 && takerBuyPct >= 50.0) {
-                score += if (depth.topBidPersistent) 16 else 11
-                tags.add(if (depth.topBidPersistent) "🧱 持久买墙护盘" else "🧱 买盘厚${String.format(Locale.US, "%.1f", depth.bidAskRatio)}x")
-            } else if (depth.bidAskRatio >= 1.4 && takerBuyPct < 44.0) {
-                // Spoof bid wall while dumping
-                score -= 10
-                tags.add("⚠️ 疑似假托单出货")
-            }
-            // Check heavy nearby overhead ask wall (0% ~ 3.5% above price)
-            if (depth.topAskWallPrice > item.price * 1.004 &&
-                depth.topAskWallPrice < item.price * 1.035 &&
-                depth.bidAskRatio <= 0.65
-            ) {
-                score -= 8
-                tags.add("⚠️ 上方卖墙压制")
-                if (depth.topAskWallPrice < effectiveResPrice) {
-                    effectiveResPrice = depth.topAskWallPrice
-                    effectiveResLabel = "上方卖墙"
-                }
-            }
-        }
-
-        // 5. Liquidation Heatmap Cluster Logic (max +12 / -10)
-        if (liq.sweptLongLiq && liq.shortFuelStrong) {
-            score += 12
-            tags.add("🔥 扫完多头清算")
-        } else if (liq.shortFuelStrong) {
-            score += 6
-            tags.add("🔥 空头燃料足")
-        }
-        if (liq.nearbyLongLiqDanger) {
-            score -= 10
-            tags.add("⚠️ 下方多头清算未扫")
-        }
-
-        // 6. Stabilization + Healthy Funding (max 12)
-        val bounceFromLowPct = if (cur.low > 0.0) ((cur.close - cur.low) / cur.low) * 100.0 else 0.0
-        if (cur.close >= cur.open || bounceFromLowPct >= 0.6) {
-            score += 7
-            tags.add("止跌企稳")
-        }
-        if (fundingPct <= 0.0) {
+        if (takerBuyPct >= 53.0) {
             score += 5
-            tags.add("资费健康")
+            tags.add("主动买${takerBuyPct.toInt()}%")
         }
 
-        // 7. Risk / Reward hard filter (R:R >= 1.8)
-        val recentLow = candles15m.takeLast(4).minOfOrNull { it.low } ?: cur.low
-        val anchorSupport = if (structure.supportPrice in (item.price * 0.90)..(item.price * 1.005)) {
-            structure.supportPrice
-        } else recentLow
-        val refStopLoss = minOf(anchorSupport * 0.99, recentLow * 0.992)
-        val risk = (item.price - refStopLoss).coerceAtLeast(item.price * 0.005)
-        val reward = (effectiveResPrice - item.price).coerceAtLeast(0.0)
-        val rr = if (risk > 0.0) reward / risk else 0.0
-        if (rr < 1.8) return null
-        if (rr >= 2.5) {
-            score += 6
-            tags.add("盈亏比1:${String.format(Locale.US, "%.1f", rr)}")
+        // 维度 4：低上影抛压 + 紧贴 EMA5/10（最高 15 分）
+        val avgUpperWickRatio = recent6.map { c ->
+            val range = (c.high - c.low).coerceAtLeast(1e-9)
+            val upper = (c.high - maxOf(c.open, c.close)).coerceAtLeast(0.0)
+            upper / range
+        }.average()
+        if (avgUpperWickRatio < 0.30) {
+            score += 9
+            tags.add("极低抛压")
+        } else if (avgUpperWickRatio < 0.40) {
+            score += 4
         }
+        val ema5 = calcEma(candles15m.map { it.close }, 5)
+        if (item.price >= ema5 * 0.996) {
+            score += 6
+            tags.add("贴均线推升")
+        }
+
+        // 前期标签
+        tags.add("1.5h+${String.format(Locale.US, "%.1f", gain6Pct)}%")
 
         if (score < 60) return null
 
+        val recentLow = recent6.takeLast(3).minOf { it.low }
+        val refStopLoss = recentLow * 0.99
         val liqText = buildLiquiditySummary(depth, takerBuyPct)
         return AltRadarSignal(
             symbol = item.symbol,
-            strategy = AltStrategyType.PULLBACK,
+            strategy = AltStrategyType.STEADY_CLIMB,
             score = score.coerceIn(0, 100),
             price = item.price,
             change24hPct = item.chg24hPct,
@@ -509,19 +510,42 @@ class AltcoinRadarEngine(
             volRatio = volRatio,
             fundingRatePct = fundingPct,
             vsBtcPct = vsBtcPct,
-            pullbackFromHighPct = pullbackPct,
             refStopLossPrice = refStopLoss,
-            refTargetHighPrice = effectiveResPrice,
-            supportPrice = anchorSupport,
-            supportLabel = structure.supportLabel.ifBlank { "近1h低点" },
-            resistancePrice = effectiveResPrice,
-            resistanceLabel = effectiveResLabel,
-            riskRewardRatio = rr,
+            refTargetHighPrice = structure.resistancePrice,
+            supportPrice = structure.supportPrice,
+            supportLabel = structure.supportLabel,
+            resistancePrice = structure.resistancePrice,
+            resistanceLabel = structure.resistanceLabel,
             liquiditySummary = liqText,
             liquidationSummary = liq.summary,
             tags = tags,
             updatedAt = now
         )
+    }
+
+    /**
+     * 计算价格序列的线性回归决定系数 R²（越接近 1.0 说明上涨越平滑像推土机，且要求斜率为正）
+     */
+    private fun calcLinearRegressionR2(values: List<Double>): Double {
+        val n = values.size
+        if (n < 3) return 0.0
+        val meanX = (n - 1) / 2.0
+        val meanY = values.average()
+        var sxx = 0.0
+        var sxy = 0.0
+        var syy = 0.0
+        for (i in 0 until n) {
+            val dx = i - meanX
+            val dy = values[i] - meanY
+            sxx += dx * dx
+            sxy += dx * dy
+            syy += dy * dy
+        }
+        if (sxx <= 0.0 || syy <= 0.0) return 0.0
+        val slope = sxy / sxx
+        if (slope <= 0.0) return 0.0
+        val r = sxy / kotlin.math.sqrt(sxx * syy)
+        return (r * r).coerceIn(0.0, 1.0)
     }
 
     /**

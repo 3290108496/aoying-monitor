@@ -85,7 +85,7 @@ class MainActivity : AppCompatActivity() {
     private var currentCgMode = "tv" // "tv" (Legend) | "heatmap" | "overview"
     private var currentMsgFilter = "all"
     private var currentAlertsSubTab = "price" // "price" | "radar" | "surge"
-    private var currentRadarFilter = "ignition" // "ignition" | "review"
+    private var currentRadarFilter = "all" // "all" | "ignition" | "steady" | "review"
     private var activeTabId = R.id.nav_chart
     private var syncingRadarSwitch = false
     private var syncingSurgeSwitch = false
@@ -1034,6 +1034,14 @@ class MainActivity : AppCompatActivity() {
             repo.updateAltRadarConfig { it.copy(ignitionVibrateEnabled = false) }
             Toast.makeText(this, "🚀 主升点火：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
         }
+        binding.btnSteadyModeVibrate.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(steadyClimbVibrateEnabled = true) }
+            Toast.makeText(this, "🚜 推土机慢牛：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnSteadyModeOnly.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(steadyClimbVibrateEnabled = false) }
+            Toast.makeText(this, "🚜 推土机慢牛：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
 
         // 涨幅异动：一键开关 + 提醒方式 2选1（通知+震动1次 / 仅通知）
         binding.switchAltSurgeEnabled.setOnCheckedChangeListener { _, isChecked ->
@@ -1076,7 +1084,9 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "已打开 CoinGlass 合约全览原榜", Toast.LENGTH_SHORT).show()
         }
 
+        binding.btnRadarFilterAll.setOnClickListener { setRadarFilter("all") }
         binding.btnRadarFilterIgnition.setOnClickListener { setRadarFilter("ignition") }
+        binding.btnRadarFilterSteady.setOnClickListener { setRadarFilter("steady") }
         binding.btnRadarFilterReview.setOnClickListener { setRadarFilter("review") }
 
         binding.btnRadarScanNow.setOnClickListener {
@@ -1115,7 +1125,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         setAlertsSubTab("price")
-        setRadarFilter("ignition")
+        setRadarFilter("all")
     }
 
     private fun setAlertsSubTab(sub: String) {
@@ -1151,7 +1161,9 @@ class MainActivity : AppCompatActivity() {
             btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
             btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
         }
-        style(binding.btnRadarFilterIgnition, filter != "review")
+        style(binding.btnRadarFilterAll, filter == "all")
+        style(binding.btnRadarFilterIgnition, filter == "ignition")
+        style(binding.btnRadarFilterSteady, filter == "steady")
         style(binding.btnRadarFilterReview, filter == "review")
         renderAltRadarLists()
     }
@@ -1175,7 +1187,7 @@ class MainActivity : AppCompatActivity() {
             val all = repo.altSignals.value
             val filtered = when (currentRadarFilter) {
                 "ignition" -> all.filter { it.strategy == AltStrategyType.IGNITION }
-                "pullback" -> all.filter { it.strategy == AltStrategyType.PULLBACK }
+                "steady" -> all.filter { it.strategy == AltStrategyType.STEADY_CLIMB }
                 else -> all
             }
             altSignalAdapter.submit(filtered)
@@ -1214,11 +1226,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         val (r1, swEnabled) = makeSwitchRow("开启山寨猎庄实时扫描", cfg.enabled)
-        val (r2, swIgn) = makeSwitchRow("策略：🚀 主升点火（OI+抗跌突破+流动性）", cfg.enableIgnition)
+        val (r2, swIgn) = makeSwitchRow("策略①：🚀 主升点火（OI+抗跌突破+流动性）", cfg.enableIgnition)
+        val (r3, swSteady) = makeSwitchRow("策略②：🚜 推土机慢牛（15m稳步爬升前期 R²≥0.85）", cfg.enableSteadyClimb)
         val (r4, swPush) = makeSwitchRow("高分信号触发通知（震动2次/仅通知在面板选）", cfg.pushAlertEnabled)
         val (r5, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m 急跌自动静音）", cfg.btcRedLightFilter)
         root.addView(r1)
         root.addView(r2)
+        root.addView(r3)
         root.addView(r4)
         root.addView(r5)
 
@@ -1270,6 +1284,7 @@ class MainActivity : AppCompatActivity() {
                     it.copy(
                         enabled = swEnabled.isChecked,
                         enableIgnition = swIgn.isChecked,
+                        enableSteadyClimb = swSteady.isChecked,
                         enablePullback = false,
                         pushAlertEnabled = swPush.isChecked,
                         btcRedLightFilter = swRed.isChecked,
@@ -1341,33 +1356,49 @@ class MainActivity : AppCompatActivity() {
         }
 
         val (r1, swEnabled) = makeSwitchRow("开启山寨涨幅异常实时检测", cfg.enabled)
+        val (rRapid, swRapid) = makeSwitchRow("⚡ 开启短线极速爆拉检测（旱地拔葱）", cfg.enableRapidPump)
+        val (r24h, sw24h) = makeSwitchRow("🔥 开启 24h 妖币涨幅榜检测", cfg.enable24hSurge)
         val (r2, swExcl) = makeSwitchRow("自动排除主流币（BTC/ETH/SOL等）", cfg.excludeMajors)
         root.addView(r1)
+        root.addView(rRapid)
+        root.addView(r24h)
         root.addView(r2)
 
         val fmtTarget = if (cfg.targetGainPct % 1.0 == 0.0) cfg.targetGainPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.targetGainPct)
+        val fmtRapid = if (cfg.rapidGainPct % 1.0 == 0.0) cfg.rapidGainPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.rapidGainPct)
         val fmtVol = if (cfg.minVolume24hMillion % 1.0 == 0.0) cfg.minVolume24hMillion.toInt().toString() else String.format(Locale.US, "%.1f", cfg.minVolume24hMillion)
         val fmtStep = if (cfg.stepRepeatPct % 1.0 == 0.0) cfg.stepRepeatPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.stepRepeatPct)
 
-        val etTarget = makeField("🎯 目标涨幅阈值（%，默认 100 即翻倍报警）", fmtTarget, decimal = true)
-        val etPoll = makeField("⚡ 实时扫描间隔（秒，5~300，默认 15）", cfg.pollIntervalSec.toString(), decimal = false)
-        val etVol = makeField("💧 最低 24h 成交额（百万 U，0=不限，默认 2）", fmtVol, decimal = true)
-        val etCd = makeField("⏳ 同币种防刷屏冷却（分钟，默认 60）", cfg.cooldownMinutes.toString(), decimal = false)
-        val etStep = makeField("📈 阶梯追报幅度（%，如填 50 则 150%/200% 再报，0=关）", fmtStep, decimal = true)
+        val etRapidWin = makeField("⚡ 极速爆拉时间窗口（分钟，1~30，默认 5）", cfg.rapidWindowMinutes.toString(), decimal = false)
+        val etRapidPct = makeField("⚡ 极速爆拉涨幅阈值（%，无视24h涨跌，默认 10）", fmtRapid, decimal = true)
+        val etRapidCd = makeField("⚡ 极速爆拉单币冷却（分钟，默认 15）", cfg.rapidCooldownMinutes.toString(), decimal = false)
+        val etTarget = makeField("🔥 24h 妖币涨幅阈值（%，默认 100 即翻倍）", fmtTarget, decimal = true)
+        val etPoll = makeField("🔄 实时扫描间隔（秒，5~300，默认 15）", cfg.pollIntervalSec.toString(), decimal = false)
+        val etVol = makeField("💧 最低 24h 成交额（百万 U，0=不限，默认 1）", fmtVol, decimal = true)
+        val etCd = makeField("⏳ 24h 榜同币冷却（分钟，默认 60）", cfg.cooldownMinutes.toString(), decimal = false)
+        val etStep = makeField("📈 24h 阶梯追报幅度（%，如填 50 则 150%/200% 再报，0=关）", fmtStep, decimal = true)
 
         AlertDialog.Builder(this)
-            .setTitle("⚙️ 涨幅异动检测参数")
+            .setTitle("⚙️ 涨幅异动 / 极速爆拉参数")
             .setView(scroll)
             .setPositiveButton("保存并立即扫描") { _, _ ->
+                val rapidWin = (etRapidWin.text.toString().trim().toIntOrNull() ?: 5).coerceIn(1, 30)
+                val rapidPct = (etRapidPct.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(1.0, 500.0)
+                val rapidCd = (etRapidCd.text.toString().trim().toIntOrNull() ?: 15).coerceIn(1, 720)
                 val target = (etTarget.text.toString().trim().toDoubleOrNull() ?: 100.0).coerceIn(1.0, 10000.0)
                 val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 15).coerceIn(5, 300)
-                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.0, 1000.0)
+                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1000.0)
                 val cd = (etCd.text.toString().trim().toIntOrNull() ?: 60).coerceIn(1, 1440)
                 val step = (etStep.text.toString().trim().toDoubleOrNull() ?: 50.0).coerceIn(0.0, 5000.0)
                 repo.updateAltSurgeConfig {
                     it.copy(
                         enabled = swEnabled.isChecked,
+                        enableRapidPump = swRapid.isChecked,
+                        enable24hSurge = sw24h.isChecked,
                         excludeMajors = swExcl.isChecked,
+                        rapidWindowMinutes = rapidWin,
+                        rapidGainPct = rapidPct,
+                        rapidCooldownMinutes = rapidCd,
                         targetGainPct = target,
                         pollIntervalSec = poll,
                         minVolume24hMillion = vol,
@@ -1376,7 +1407,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
                 MonitorForegroundService.scanAltSurgeNow(this)
-                Toast.makeText(this, "涨幅异动参数已保存，正在扫描全网合约榜...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "参数已保存，正在扫描全网合约榜...", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()
@@ -1981,7 +2012,8 @@ class MainActivity : AppCompatActivity() {
             "all" -> all
             "price" -> all.filter {
                 it.type == "price" || it.type == "alt_radar" ||
-                    it.type == "alt_ignition" || it.type == "alt_pullback" || it.type == "alt_surge"
+                    it.type == "alt_ignition" || it.type == "alt_steady" ||
+                    it.type == "alt_pullback" || it.type == "alt_surge"
             }
             else -> all.filter { it.type == currentMsgFilter }
         }
@@ -2375,6 +2407,11 @@ class MainActivity : AppCompatActivity() {
                         binding.btnIgnModeOnly.setBackgroundResource(if (!cfg.ignitionVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
                         binding.btnIgnModeOnly.setTextColor(Color.parseColor(if (!cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
 
+                        binding.btnSteadyModeVibrate.setBackgroundResource(if (cfg.steadyClimbVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnSteadyModeVibrate.setTextColor(Color.parseColor(if (cfg.steadyClimbVibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        binding.btnSteadyModeOnly.setBackgroundResource(if (!cfg.steadyClimbVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                        binding.btnSteadyModeOnly.setTextColor(Color.parseColor(if (!cfg.steadyClimbVibrateEnabled) "#F0B90B" else "#8A9BB5"))
+
                         if (!cfg.enabled) {
                             binding.tvRadarScanMeta.text = "已关闭自动检测 · 点右上开关一键恢复"
                         }
@@ -2416,11 +2453,16 @@ class MainActivity : AppCompatActivity() {
                         binding.btnSurgeModeOnly.setTextColor(Color.parseColor(if (!cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))
 
                         val tStr = if (cfg.targetGainPct % 1.0 == 0.0) cfg.targetGainPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.targetGainPct)
+                        val rStr = if (cfg.rapidGainPct % 1.0 == 0.0) cfg.rapidGainPct.toInt().toString() else String.format(Locale.US, "%.1f", cfg.rapidGainPct)
+                        val ruleDesc = buildList {
+                            if (cfg.enableRapidPump) add("⚡${cfg.rapidWindowMinutes}分≥+${rStr}%")
+                            if (cfg.enable24hSurge) add("🔥24h≥+${tStr}%")
+                        }.joinToString(" | ").ifBlank { "未启用子规则" }
                         if (cfg.enabled) {
-                            binding.tvSurgeStatusTitle.text = "● 实时监控中 · 涨幅阈值 ≥ +${tStr}% (每${cfg.pollIntervalSec}s)"
+                            binding.tvSurgeStatusTitle.text = "● 监控中 · $ruleDesc"
                             binding.tvSurgeStatusTitle.setTextColor(Color.parseColor("#0ECB81"))
                         } else {
-                            binding.tvSurgeStatusTitle.text = "⏸ 已暂停监控 · 涨幅阈值 ≥ +${tStr}%"
+                            binding.tvSurgeStatusTitle.text = "⏸ 已暂停 · $ruleDesc"
                             binding.tvSurgeStatusTitle.setTextColor(Color.parseColor("#8A9BB5"))
                         }
                     }

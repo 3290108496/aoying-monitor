@@ -400,7 +400,13 @@ class AltSignalAdapter(
         val b = holder.binding
         b.tvAltStrategy.text = item.strategy.label
         b.tvAltStrategy.setTextColor(
-            Color.parseColor(if (item.strategy == AltStrategyType.IGNITION) "#F0B90B" else "#38BDF8")
+            Color.parseColor(
+                when (item.strategy) {
+                    AltStrategyType.IGNITION -> "#F0B90B"
+                    AltStrategyType.STEADY_CLIMB -> "#34D399"
+                    AltStrategyType.PULLBACK -> "#38BDF8"
+                }
+            )
         )
         b.tvAltSymbol.text = item.symbol
         b.tvAltScore.text = "${item.score} 分"
@@ -521,13 +527,24 @@ class AltSurgeAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = items[position]
         val b = holder.binding
+        val isHot = item.hitTarget || item.hitRapidPump
         b.tvSurgeRank.text = "#${position + 1}"
         b.tvSurgeRank.setTextColor(
-            Color.parseColor(if (item.hitTarget) "#F0B90B" else "#8A9BB5")
+            Color.parseColor(if (isHot) "#F0B90B" else "#8A9BB5")
         )
         b.tvSurgeSymbol.text = item.baseCoin
         b.tvSurgeExchange.text = item.exchange
         b.tvSurgeHitBadge.visibility = if (item.hitTarget) View.VISIBLE else View.GONE
+
+        if (item.hitRapidPump) {
+            b.tvSurgeRapidBadge.text = "⚡ 短线+${String.format(java.util.Locale.US, "%.1f", item.rapidGainPct)}%"
+            b.tvSurgeRapidBadge.visibility = View.VISIBLE
+        } else if (item.rapidGainPct >= 3.0) {
+            b.tvSurgeRapidBadge.text = "⚡+${String.format(java.util.Locale.US, "%.1f", item.rapidGainPct)}%"
+            b.tvSurgeRapidBadge.visibility = View.VISIBLE
+        } else {
+            b.tvSurgeRapidBadge.visibility = View.GONE
+        }
 
         val sign = if (item.change24hPct >= 0.0) "+" else ""
         b.tvSurgeChange.text = "$sign${String.format(java.util.Locale.US, "%.2f", item.change24hPct)}%"
@@ -535,6 +552,7 @@ class AltSurgeAdapter(
             Color.parseColor(
                 when {
                     item.hitTarget -> "#F0B90B"
+                    item.hitRapidPump -> "#34D399"
                     item.change24hPct >= 0.0 -> "#0ECB81"
                     else -> "#F6465D"
                 }

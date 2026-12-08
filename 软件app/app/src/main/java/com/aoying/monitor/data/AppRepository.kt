@@ -544,8 +544,11 @@ class AppRepository private constructor(context: Context) {
             val parsed = gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig()
             val legacyVib = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true
             parsed.copy(
+                enableSteadyClimb = if (raw.contains("enableSteadyClimb")) parsed.enableSteadyClimb else true,
+                enablePullback = false,
                 vibrateEnabled = legacyVib,
                 ignitionVibrateEnabled = if (raw.contains("ignitionVibrateEnabled")) parsed.ignitionVibrateEnabled else legacyVib,
+                steadyClimbVibrateEnabled = if (raw.contains("steadyClimbVibrateEnabled")) parsed.steadyClimbVibrateEnabled else legacyVib,
                 pullbackVibrateEnabled = if (raw.contains("pullbackVibrateEnabled")) parsed.pullbackVibrateEnabled else legacyVib,
                 cooldownMinutes = if (parsed.cooldownMinutes <= 0) 30 else parsed.cooldownMinutes,
                 btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true
@@ -558,7 +561,12 @@ class AppRepository private constructor(context: Context) {
         return runCatching {
             val parsed = gson.fromJson(raw, AltSurgeConfig::class.java) ?: AltSurgeConfig()
             parsed.copy(
+                enable24hSurge = if (raw.contains("enable24hSurge")) parsed.enable24hSurge else true,
                 targetGainPct = if (parsed.targetGainPct <= 0.0) 100.0 else parsed.targetGainPct,
+                enableRapidPump = if (raw.contains("enableRapidPump")) parsed.enableRapidPump else true,
+                rapidWindowMinutes = if (raw.contains("rapidWindowMinutes")) parsed.rapidWindowMinutes.coerceIn(1, 30) else 5,
+                rapidGainPct = if (raw.contains("rapidGainPct") && parsed.rapidGainPct > 0.0) parsed.rapidGainPct else 10.0,
+                rapidCooldownMinutes = if (raw.contains("rapidCooldownMinutes")) parsed.rapidCooldownMinutes.coerceIn(1, 720) else 15,
                 pollIntervalSec = parsed.pollIntervalSec.coerceIn(5, 300),
                 minVolume24hMillion = parsed.minVolume24hMillion.coerceAtLeast(0.0),
                 cooldownMinutes = parsed.cooldownMinutes.coerceIn(1, 1440),
