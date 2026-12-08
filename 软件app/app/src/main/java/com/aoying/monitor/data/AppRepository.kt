@@ -7,6 +7,7 @@ import com.aoying.monitor.model.AltRadarConfig
 import com.aoying.monitor.model.AltRadarSignal
 import com.aoying.monitor.model.AltRadarStatus
 import com.aoying.monitor.model.AltSignalReview
+import com.aoying.monitor.model.AltStrategyType
 import com.aoying.monitor.model.AltSurgeCoin
 import com.aoying.monitor.model.AltSurgeConfig
 import com.aoying.monitor.model.AltSurgeStatus
@@ -390,7 +391,20 @@ class AppRepository private constructor(context: Context) {
                 val newChg24 = change24hMap[r.symbol] ?: r.change24hPct
                 if (newHigh != r.maxHighPrice || p != r.lastPrice || newChg24 != r.change24hPct) {
                     changed = true
-                    r.copy(maxHighPrice = newHigh, lastPrice = p, change24hPct = newChg24)
+                    AltSignalReview(
+                        id = r.id,
+                        symbol = r.symbol,
+                        exchange = (r.exchange as String?).orEmpty().ifBlank { "Binance" },
+                        strategy = (r.strategy as AltStrategyType?) ?: AltStrategyType.IGNITION,
+                        score = r.score,
+                        entryPrice = r.entryPrice,
+                        maxHighPrice = newHigh,
+                        lastPrice = p,
+                        change24hPct = newChg24,
+                        adviceText = (r.adviceText as String?).orEmpty(),
+                        tagsSummary = (r.tagsSummary as String?).orEmpty(),
+                        createdAt = r.createdAt
+                    )
                 } else r
             }
             if (changed) {
@@ -627,8 +641,32 @@ class AppRepository private constructor(context: Context) {
     private fun loadAltReviews(): List<AltSignalReview> {
         val raw = prefs.getString(KEY_ALT_REVIEWS, null) ?: return emptyList()
         val type = object : TypeToken<List<AltSignalReview>>() {}.type
-        return runCatching { gson.fromJson<List<AltSignalReview>>(raw, type) ?: emptyList() }
-            .getOrDefault(emptyList())
+        return runCatching {
+            val list = gson.fromJson<List<AltSignalReview>>(raw, type) ?: emptyList()
+            // Gson 绕过 Kotlin 默认值会把旧版本缺失的新字段反序列化成 null；用构造器重建清洗，绝不调 copy()
+            list.mapNotNull { r ->
+                val sym = (r.symbol as String?).orEmpty().trim()
+                if (sym.isBlank()) return@mapNotNull null
+                val ex = (r.exchange as String?).orEmpty().ifBlank { "Binance" }
+                val strat = (r.strategy as AltStrategyType?) ?: AltStrategyType.IGNITION
+                val adv = (r.adviceText as String?).orEmpty()
+                val tags = (r.tagsSummary as String?).orEmpty()
+                AltSignalReview(
+                    id = r.id,
+                    symbol = sym,
+                    exchange = ex,
+                    strategy = strat,
+                    score = r.score,
+                    entryPrice = r.entryPrice,
+                    maxHighPrice = r.maxHighPrice,
+                    lastPrice = r.lastPrice,
+                    change24hPct = r.change24hPct,
+                    adviceText = adv,
+                    tagsSummary = tags,
+                    createdAt = r.createdAt
+                )
+            }
+        }.getOrDefault(emptyList())
     }
 
     companion object {
