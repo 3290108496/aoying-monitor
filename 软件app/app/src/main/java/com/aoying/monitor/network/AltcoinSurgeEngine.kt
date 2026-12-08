@@ -3,6 +3,8 @@ package com.aoying.monitor.network
 import android.content.Context
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
+import com.aoying.monitor.model.AltSignalReview
+import com.aoying.monitor.model.AltStrategyType
 import com.aoying.monitor.model.AltSurgeCoin
 import com.aoying.monitor.service.AlertNotifier
 import com.google.gson.JsonParser
@@ -196,6 +198,11 @@ class AltcoinSurgeEngine(
             }
 
             repo.updateAltSurgeCoins(sortedCoins)
+            // 同步全网 5 所实时价格与 24h 涨跌幅到胜率复盘账本
+            val reviewPriceMap = mergedMap.values.associate { it.symbol to it.price }
+            val reviewChg24Map = mergedMap.values.associate { it.symbol to it.change24hPct }
+            repo.updateAltReviewsWithPrices(reviewPriceMap, reviewChg24Map)
+
             repo.updateAltSurgeStatus {
                 it.copy(
                     sourceLabel = sourceText,
@@ -227,6 +234,27 @@ class AltcoinSurgeEngine(
                         val rapidStr = String.format(Locale.US, "+%.2f%%", coin.rapidGainPct)
                         val chg24Str = String.format(Locale.US, "%+.2f%%", coin.change24hPct)
                         val volMillion = String.format(Locale.US, "%.1f", coin.quoteVol24h / 1_000_000.0)
+                        val advice = if (coin.change24hPct < 0.0) {
+                            "超跌旱地拔葱(${cfg.rapidWindowMinutes}分$rapidStr)，爆发强但波动极大，轻仓快进快出严设止损"
+                        } else {
+                            "短线极速拉升(${cfg.rapidWindowMinutes}分$rapidStr)，谨防冲高插针回落，适合顺势轻仓博弈"
+                        }
+                        repo.addAltSignalReview(
+                            AltSignalReview(
+                                id = now + coin.symbol.hashCode() + 77,
+                                symbol = coin.symbol,
+                                exchange = coin.exchange,
+                                strategy = AltStrategyType.RAPID_PUMP,
+                                score = (75 + (coin.rapidGainPct.toInt() - rapidTargetPct.toInt()).coerceIn(0, 25)).coerceIn(75, 100),
+                                entryPrice = coin.price,
+                                maxHighPrice = coin.price,
+                                lastPrice = coin.price,
+                                change24hPct = coin.change24hPct,
+                                adviceText = advice,
+                                tagsSummary = "${cfg.rapidWindowMinutes}分爆拉$rapidStr · 24h $chg24Str · 24h额${volMillion}万U",
+                                createdAt = now
+                            )
+                        )
                         val title = "⚡ 极速爆拉 | ${coin.baseCoin} (${coin.exchange}) ${cfg.rapidWindowMinutes}分 $rapidStr"
                         val body = buildString {
                             append("合约盘口：${coin.exchange} · ${coin.symbol}")

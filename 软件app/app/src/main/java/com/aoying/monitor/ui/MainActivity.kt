@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     private var activeTabId = R.id.nav_chart
     private var syncingRadarSwitch = false
     private var syncingSurgeSwitch = false
+    private var strategyDrawerExpanded = false
 
     // Floating window state on 看盘 / 老大 tab
     private var immersiveNavHidden = false
@@ -1006,7 +1007,30 @@ class MainActivity : AppCompatActivity() {
         binding.rvAltSignals.adapter = altSignalAdapter
 
         altReviewAdapter = AltReviewAdapter(
-            onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") }
+            onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
+            onOpenHeatmap = { sym -> jumpToCoinGlass(sym, "heatmap") },
+            onDeleteCoinGroup = { sym, dayKey ->
+                AlertDialog.Builder(this)
+                    .setTitle("删除该币复盘")
+                    .setMessage("确认删除 $sym 在 $dayKey 周期内的全部复盘推送记录？")
+                    .setPositiveButton("删除") { _, _ ->
+                        repo.deleteAltReviewsBySymbolAndDay(sym, dayKey)
+                        Toast.makeText(this, "已删除 $sym 复盘卡片", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            },
+            onDeleteDay = { dayKey ->
+                AlertDialog.Builder(this)
+                    .setTitle("删除整天复盘")
+                    .setMessage("确认清空 $dayKey 这一整天的全部复盘记录？")
+                    .setPositiveButton("删除整天") { _, _ ->
+                        repo.deleteAltReviewsByDay(dayKey)
+                        Toast.makeText(this, "已删除 $dayKey 整天复盘记录", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
         )
         binding.rvAltReviews.layoutManager = LinearLayoutManager(this)
         binding.rvAltReviews.adapter = altReviewAdapter
@@ -1017,7 +1041,7 @@ class MainActivity : AppCompatActivity() {
         binding.rvAltSurge.layoutManager = LinearLayoutManager(this)
         binding.rvAltSurge.adapter = altSurgeAdapter
 
-        // 山寨猎庄：一键开关 + 主升点火/回踩接多各自独立提醒方式 2选1
+        // 山寨猎庄：一键总开关 + 可折叠策略管理抽屉（5 策略各自独立启停 + 通知模式）
         binding.switchAltRadarEnabled.setOnCheckedChangeListener { _, isChecked ->
             if (syncingRadarSwitch) return@setOnCheckedChangeListener
             repo.updateAltRadarConfig { it.copy(enabled = isChecked) }
@@ -1028,21 +1052,65 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "⏸ 已关闭山寨猎庄检测", Toast.LENGTH_SHORT).show()
             }
         }
+        binding.btnToggleStrategyDrawer.setOnClickListener {
+            strategyDrawerExpanded = !strategyDrawerExpanded
+            binding.radarStrategyDrawer.visibility = if (strategyDrawerExpanded) View.VISIBLE else View.GONE
+            syncStrategyDrawerUi(repo.altRadarConfig.value, repo.altSurgeConfig.value)
+        }
+        binding.btnToggleIgn.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(enableIgnition = !it.enableIgnition) }
+        }
         binding.btnIgnModeVibrate.setOnClickListener {
             repo.updateAltRadarConfig { it.copy(ignitionVibrateEnabled = true) }
-            Toast.makeText(this, "🚀 主升点火：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "🚀 主升点火：通知 + 震动2次", Toast.LENGTH_SHORT).show()
         }
         binding.btnIgnModeOnly.setOnClickListener {
             repo.updateAltRadarConfig { it.copy(ignitionVibrateEnabled = false) }
-            Toast.makeText(this, "🚀 主升点火：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "🚀 主升点火：仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnToggleSteady.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(enableSteadyClimb = !it.enableSteadyClimb) }
         }
         binding.btnSteadyModeVibrate.setOnClickListener {
             repo.updateAltRadarConfig { it.copy(steadyClimbVibrateEnabled = true) }
-            Toast.makeText(this, "🚜 推土机慢牛：达标后通知 + 震动2次", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "🚜 推土机慢牛：通知 + 震动2次", Toast.LENGTH_SHORT).show()
         }
         binding.btnSteadyModeOnly.setOnClickListener {
             repo.updateAltRadarConfig { it.copy(steadyClimbVibrateEnabled = false) }
-            Toast.makeText(this, "🚜 推土机慢牛：达标后仅通知（不震动）", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "🚜 推土机慢牛：仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnToggleGreen.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(enableConsecutiveGreen = !it.enableConsecutiveGreen) }
+        }
+        binding.btnGreenModeVibrate.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(consecutiveGreenVibrateEnabled = true) }
+            Toast.makeText(this, "🕯️ 连续阳线：通知 + 震动2次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnGreenModeOnly.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(consecutiveGreenVibrateEnabled = false) }
+            Toast.makeText(this, "🕯️ 连续阳线：仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnToggleAccum.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(enableSidewaysAccum = !it.enableSidewaysAccum) }
+        }
+        binding.btnAccumModeVibrate.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(sidewaysAccumVibrateEnabled = true) }
+            Toast.makeText(this, "🤫 横盘吸筹：通知 + 震动2次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnAccumModeOnly.setOnClickListener {
+            repo.updateAltRadarConfig { it.copy(sidewaysAccumVibrateEnabled = false) }
+            Toast.makeText(this, "🤫 横盘吸筹：仅通知（不震动）", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnToggleRapid.setOnClickListener {
+            repo.updateAltSurgeConfig { it.copy(enableRapidPump = !it.enableRapidPump) }
+        }
+        binding.btnRapidModeVibrate.setOnClickListener {
+            repo.updateAltSurgeConfig { it.copy(vibrateEnabled = true) }
+            Toast.makeText(this, "⚡ 极速爆拉：通知 + 震动1次", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnRapidModeOnly.setOnClickListener {
+            repo.updateAltSurgeConfig { it.copy(vibrateEnabled = false) }
+            Toast.makeText(this, "⚡ 极速爆拉：仅通知（不震动）", Toast.LENGTH_SHORT).show()
         }
 
         // 涨幅异动：一键开关 + 提醒方式 2选1（通知+震动1次 / 仅通知）
@@ -1089,7 +1157,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnRadarFilterAll.setOnClickListener { setRadarFilter("all") }
         binding.btnRadarFilterIgnition.setOnClickListener { setRadarFilter("ignition") }
         binding.btnRadarFilterSteady.setOnClickListener { setRadarFilter("steady") }
+        binding.btnRadarFilterGreen.setOnClickListener { setRadarFilter("green") }
+        binding.btnRadarFilterAccum.setOnClickListener { setRadarFilter("accum") }
         binding.btnRadarFilterReview.setOnClickListener { setRadarFilter("review") }
+
+        binding.btnReviewExpandAll.setOnClickListener { altReviewAdapter.expandAll() }
+        binding.btnReviewCollapseAll.setOnClickListener { altReviewAdapter.collapseAll() }
 
         binding.btnRadarScanNow.setOnClickListener {
             binding.btnRadarScanNow.isEnabled = false
@@ -1166,6 +1239,8 @@ class MainActivity : AppCompatActivity() {
         style(binding.btnRadarFilterAll, filter == "all")
         style(binding.btnRadarFilterIgnition, filter == "ignition")
         style(binding.btnRadarFilterSteady, filter == "steady")
+        style(binding.btnRadarFilterGreen, filter == "green")
+        style(binding.btnRadarFilterAccum, filter == "accum")
         style(binding.btnRadarFilterReview, filter == "review")
         renderAltRadarLists()
     }
@@ -1178,24 +1253,88 @@ class MainActivity : AppCompatActivity() {
 
         if (isReview) {
             val reviews = repo.altReviews.value
-            val winCnt = reviews.count { it.maxGainPct >= 2.0 }
-            val winRate = if (reviews.isNotEmpty()) String.format(Locale.US, "%.1f%%", (winCnt * 100.0) / reviews.size) else "--"
-            val avgMax = if (reviews.isNotEmpty()) String.format(Locale.US, "+%.2f%%", reviews.map { it.maxGainPct }.average()) else "--"
-            binding.tvRadarReviewSummary.text = "共 ${reviews.size} 条高分信号 · 胜率(≥2%) $winRate · 均最高 $avgMax"
+            val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
+            val todayItems = reviews.filter { AppRepository.reviewDayKey(it.createdAt) == todayKey }
+            val todayByCoin = todayItems.groupBy { it.symbol }
+            val todayCoinCount = todayByCoin.size
+            val todayWinCoins = todayByCoin.values.count { list ->
+                val first = list.minByOrNull { it.createdAt }?.entryPrice ?: 0.0
+                val maxH = list.maxOfOrNull { it.maxHighPrice } ?: 0.0
+                first > 0.0 && ((maxH - first) / first) * 100.0 >= 2.0
+            }
+            val todayWinRate = if (todayCoinCount > 0) String.format(Locale.US, "%.1f%%", (todayWinCoins * 100.0) / todayCoinCount) else "--"
+            val todayAvgMax = if (todayCoinCount > 0) {
+                val avg = todayByCoin.values.map { list ->
+                    val first = list.minByOrNull { it.createdAt }?.entryPrice ?: 0.0
+                    val maxH = list.maxOfOrNull { it.maxHighPrice } ?: 0.0
+                    if (first > 0.0) ((maxH - first) / first) * 100.0 else 0.0
+                }.average()
+                String.format(Locale.US, "+%.2f%%", avg)
+            } else "--"
+
+            binding.tvRadarReviewSummary.text =
+                "📅 今日(08:00起) ${todayCoinCount}币/${todayItems.size}推 · 币种胜率(≥2%) $todayWinRate · 均最高 $todayAvgMax"
+            val byType = AltReviewAdapter.formatByTypeWinRate(todayItems)
+            binding.tvRadarReviewByType.text = if (byType.isNotBlank()) "今日分类型胜率：$byType" else "今日暂无推送（历史日期自动折叠在下方）"
+
             altReviewAdapter.submit(reviews)
-            binding.tvRadarEmpty.text = "暂无高分信号复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号时会自动入库追踪"
+            binding.tvRadarEmpty.text = "暂无高分信号复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号或命中极速爆拉时会自动入库追踪"
             binding.tvRadarEmpty.visibility = if (reviews.isEmpty()) View.VISIBLE else View.GONE
         } else {
             val all = repo.altSignals.value
             val filtered = when (currentRadarFilter) {
                 "ignition" -> all.filter { it.strategy == AltStrategyType.IGNITION }
                 "steady" -> all.filter { it.strategy == AltStrategyType.STEADY_CLIMB }
+                "green" -> all.filter { it.strategy == AltStrategyType.CONSECUTIVE_GREEN }
+                "accum" -> all.filter { it.strategy == AltStrategyType.SIDEWAYS_ACCUM }
                 else -> all
             }
             altSignalAdapter.submit(filtered)
-            binding.tvRadarEmpty.text = "暂未扫描到 ≥60 分的强潜力山寨币\n点右上角「🔄 立即扫描」或在「⚙️ 参数」调整阈值"
+            binding.tvRadarEmpty.text = "暂未扫描到 ≥60 分的强潜力山寨币\n点「🔄 扫描」或在「⚙️ 参数」调整阈值"
             binding.tvRadarEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         }
+    }
+
+    private fun syncStrategyDrawerUi(
+        cfg: com.aoying.monitor.model.AltRadarConfig,
+        surgeCfg: com.aoying.monitor.model.AltSurgeConfig
+    ) {
+        val enabledCnt = listOf(
+            cfg.enableIgnition,
+            cfg.enableSteadyClimb,
+            cfg.enableConsecutiveGreen,
+            cfg.enableSidewaysAccum,
+            surgeCfg.enableRapidPump
+        ).count { it }
+        val arrow = if (strategyDrawerExpanded) "▴" else "▾"
+        binding.btnToggleStrategyDrawer.text = "🎛️ 策略管理 (已启 $enabledCnt/5) $arrow"
+
+        fun styleToggle(btn: TextView, label: String, on: Boolean, activeHex: String) {
+            btn.text = if (on) "$label 开" else "$label 关"
+            btn.setBackgroundResource(if (on) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            btn.setTextColor(Color.parseColor(if (on) activeHex else "#64748B"))
+        }
+        fun styleMode(btnVib: TextView, btnOnly: TextView, vib: Boolean) {
+            btnVib.setBackgroundResource(if (vib) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            btnVib.setTextColor(Color.parseColor(if (vib) "#F0B90B" else "#8A9BB5"))
+            btnOnly.setBackgroundResource(if (!vib) R.drawable.bg_chip_active else R.drawable.bg_chip)
+            btnOnly.setTextColor(Color.parseColor(if (!vib) "#F0B90B" else "#8A9BB5"))
+        }
+
+        styleToggle(binding.btnToggleIgn, "🚀 点火", cfg.enableIgnition, "#F0B90B")
+        styleMode(binding.btnIgnModeVibrate, binding.btnIgnModeOnly, cfg.ignitionVibrateEnabled)
+
+        styleToggle(binding.btnToggleSteady, "🚜 推土", cfg.enableSteadyClimb, "#34D399")
+        styleMode(binding.btnSteadyModeVibrate, binding.btnSteadyModeOnly, cfg.steadyClimbVibrateEnabled)
+
+        styleToggle(binding.btnToggleGreen, "🕯️ 连阳", cfg.enableConsecutiveGreen, "#4ADE80")
+        styleMode(binding.btnGreenModeVibrate, binding.btnGreenModeOnly, cfg.consecutiveGreenVibrateEnabled)
+
+        styleToggle(binding.btnToggleAccum, "🤫 吸筹", cfg.enableSidewaysAccum, "#C084FC")
+        styleMode(binding.btnAccumModeVibrate, binding.btnAccumModeOnly, cfg.sidewaysAccumVibrateEnabled)
+
+        styleToggle(binding.btnToggleRapid, "⚡ 爆拉", surgeCfg.enableRapidPump, "#FB7185")
+        styleMode(binding.btnRapidModeVibrate, binding.btnRapidModeOnly, surgeCfg.vibrateEnabled)
     }
 
     private fun showAltRadarConfigDialog() {
@@ -1379,30 +1518,52 @@ class MainActivity : AppCompatActivity() {
         val etSteadyR2 = makeField("趋势顺滑度 R² 最低门槛（0.50~0.98）", "越接近 1 越像尺子画的斜坡；默认 0.80，严选 0.88", fmtNum(cfg.steadyMinR2), true)
         val etSteadyAmp = makeField("最大单根振幅限制（%）", "超过该振幅视为暴力插针而非慢牛，默认 8.5%", fmtNum(cfg.steadyMaxSingleAmpPct), true)
 
+        // ==================== 分区 4：🕯️ 连续阳线 ====================
+        addSectionHeader("四、🕯️ 连续阳线 检测参数（无视24h涨跌）", "#4ADE80")
+        val (rGreen, swGreen) = makeSwitchRow("启用 🕯️ 连续阳线策略（专抓 SOXSUSDT 形态）", cfg.enableConsecutiveGreen)
+        root.addView(rGreen)
+
+        val etGreenMinCnt = makeField("最少连续收阳根数（3~10 根 15m）", "连续多少根 15m 实打实收阳才触发，默认 4 根(1小时)", cfg.greenMinCount.toString(), false)
+        val etGreenMinGain = makeField("连阳最小累计涨幅（%）", "连阳这段时间累计至少涨多少，默认 2.0%（防死鱼微阳）", fmtNum(cfg.greenMinGainPct), true)
+
+        // ==================== 分区 5：🤫 横盘吸筹 ====================
+        addSectionHeader("五、🤫 横盘吸筹 检测参数（阶段1提前潜伏）", "#C084FC")
+        val (rAccum, swAccum) = makeSwitchRow("启用 🤫 横盘吸筹偷跑策略", cfg.enableSidewaysAccum)
+        root.addView(rAccum)
+
+        val etAccumAmp = makeField("4小时最大横盘振幅（%）", "价格被压在多窄的箱体里才算死鱼横盘，默认 6.5%", fmtNum(cfg.accumMax4hAmpPct), true)
+        val etAccumOi = makeField("1h/4h 持仓量 OI 偷涨最低增幅（%）", "价格没动但 OI 至少偷涨多少才算建仓，默认 10%", fmtNum(cfg.accumMinOiPct), true)
+
         // 绑定 3 套预设一键填入
         btnPresetEarly.setOnClickListener {
             etVol.setText("3"); etScore.setText("70"); etIgnOi.setText("1.5"); etIgnVol.setText("1.5")
-            etSteadyN.setText("4"); etSteadyGreen.setText("4"); etSteadyMinG.setText("3"); etSteadyMaxG.setText("12")
+            etSteadyN.setText("4"); etSteadyGreen.setText("4"); etSteadyMinG.setText("2"); etSteadyMaxG.setText("12")
             etSteadyR2.setText("0.78"); etSteadyAmp.setText("7")
+            etGreenMinCnt.setText("4"); etGreenMinGain.setText("1.5")
+            etAccumAmp.setText("7.5"); etAccumOi.setText("8")
             Toast.makeText(this, "已填入「⚡ 极早潜伏」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
         btnPresetDefault.setOnClickListener {
             spSource.setSelection(0)
             etPoll.setText("30"); etVol.setText("5"); etScore.setText("75"); etCd.setText("30")
             etIgnMin24.setText("-20"); etIgnMax24.setText("25"); etIgnMin15m.setText("0.8"); etIgnOi.setText("2"); etIgnVol.setText("1.8")
-            etSteadyN.setText("6"); etSteadyGreen.setText("5"); etSteadyMinG.setText("4"); etSteadyMaxG.setText("18")
+            etSteadyN.setText("6"); etSteadyGreen.setText("5"); etSteadyMinG.setText("2.5"); etSteadyMaxG.setText("18")
             etSteadyR2.setText("0.80"); etSteadyAmp.setText("8.5")
+            etGreenMinCnt.setText("4"); etGreenMinGain.setText("2")
+            etAccumAmp.setText("6.5"); etAccumOi.setText("10")
             Toast.makeText(this, "已恢复「⚖️ 默认均衡」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
         btnPresetStrict.setOnClickListener {
             etVol.setText("10"); etScore.setText("80"); etIgnMin15m.setText("1.2"); etIgnOi.setText("5"); etIgnVol.setText("2.5")
-            etSteadyN.setText("6"); etSteadyGreen.setText("6"); etSteadyMinG.setText("5"); etSteadyMaxG.setText("16")
+            etSteadyN.setText("6"); etSteadyGreen.setText("6"); etSteadyMinG.setText("3.5"); etSteadyMaxG.setText("16")
             etSteadyR2.setText("0.88"); etSteadyAmp.setText("6.5")
+            etGreenMinCnt.setText("5"); etGreenMinGain.setText("3")
+            etAccumAmp.setText("5"); etAccumOi.setText("15")
             Toast.makeText(this, "已填入「🛡️ 严选高胜率」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
 
         AlertDialog.Builder(this)
-            .setTitle("⚙️ 山寨猎庄双所参数")
+            .setTitle("⚙️ 山寨猎庄全策略参数")
             .setView(scroll)
             .setPositiveButton("保存并立即扫描") { _, _ ->
                 val selSrc = srcOptions.getOrElse(spSource.selectedItemPosition) { RadarDataSource.DUAL }
@@ -1419,10 +1580,15 @@ class MainActivity : AppCompatActivity() {
 
                 val stN = (etSteadyN.text.toString().trim().toIntOrNull() ?: 6).coerceIn(4, 12)
                 val stGreen = (etSteadyGreen.text.toString().trim().toIntOrNull() ?: 5).coerceIn(3, stN)
-                val stMinG = (etSteadyMinG.text.toString().trim().toDoubleOrNull() ?: 4.0).coerceIn(1.0, 50.0)
+                val stMinG = (etSteadyMinG.text.toString().trim().toDoubleOrNull() ?: 2.5).coerceIn(1.0, 50.0)
                 val stMaxG = (etSteadyMaxG.text.toString().trim().toDoubleOrNull() ?: 18.0).coerceIn(3.0, 100.0)
                 val stR2 = (etSteadyR2.text.toString().trim().toDoubleOrNull() ?: 0.80).coerceIn(0.50, 0.98)
                 val stAmp = (etSteadyAmp.text.toString().trim().toDoubleOrNull() ?: 8.5).coerceIn(2.0, 30.0)
+
+                val gCnt = (etGreenMinCnt.text.toString().trim().toIntOrNull() ?: 4).coerceIn(3, 10)
+                val gGain = (etGreenMinGain.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 30.0)
+                val aAmp = (etAccumAmp.text.toString().trim().toDoubleOrNull() ?: 6.5).coerceIn(2.0, 20.0)
+                val aOi = (etAccumOi.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(3.0, 100.0)
 
                 repo.updateAltRadarConfig {
                     it.copy(
@@ -1434,6 +1600,8 @@ class MainActivity : AppCompatActivity() {
                         cooldownMinutes = cd,
                         enableIgnition = swIgn.isChecked,
                         enableSteadyClimb = swSteady.isChecked,
+                        enableConsecutiveGreen = swGreen.isChecked,
+                        enableSidewaysAccum = swAccum.isChecked,
                         enablePullback = false,
                         pushAlertEnabled = swPush.isChecked,
                         btcRedLightFilter = swRed.isChecked,
@@ -1447,7 +1615,11 @@ class MainActivity : AppCompatActivity() {
                         steadyMinGainPct = stMinG,
                         steadyMaxGainPct = stMaxG,
                         steadyMinR2 = stR2,
-                        steadyMaxSingleAmpPct = stAmp
+                        steadyMaxSingleAmpPct = stAmp,
+                        greenMinCount = gCnt,
+                        greenMinGainPct = gGain,
+                        accumMax4hAmpPct = aAmp,
+                        accumMinOiPct = aOi
                     )
                 }
                 MonitorForegroundService.scanAltRadarNow(this)
@@ -1480,13 +1652,26 @@ class MainActivity : AppCompatActivity() {
             • 趋势顺滑度 R²（默认 0.80）：统计学线性拟合度（0~1）。乱震荡的币只有 0.3~0.5，庄家控盘推土机通常 ≥ 0.85~0.95；数值越高形态越像尺子画的直线斜坡。
             • 最大单根振幅（默认 8.5%）：踢掉单根暴力插针币（那种归「⚡ 极速爆拉」抓）。
 
-            【四、3 套实战推荐配置】
-            1. ⚡ 极早潜伏（抓最早起坡，需结合 K 线人工确认）：
-               成交额 300万U | 报警线 70分 | 点火 OI≥1.5% / 量比≥1.5x | 推土机 4根4阳 / 涨幅 3~12% / R²≥0.78
-            2. ⚖️ 默认均衡（日常推荐，胜率与频率兼顾）：
-               成交额 500万U | 报警线 75分 | 点火 OI≥2% / 量比≥1.8x | 推土机 6根5阳 / 涨幅 4~18% / R²≥0.80
-            3. 🛡️ 严选高胜率（只做最强控盘大肉，极少杂音）：
-               成交额 1000万U | 报警线 80分 | 点火 OI≥5% / 量比≥2.5x | 推土机 6根6阳 / 涨幅 5~16% / R²≥0.88
+            【四、🕯️ 连续阳线 参数详解（专抓 SOXSUSDT 形态）】
+            完全无视 24h 涨跌正负！专门解决「24h 还是负的，但 15m 已经走出 4~6 根连续实阳」的漏报问题：
+            • 最少连续收阳根数（默认 4 根 = 1 小时）：连续收阳越多确定性越强，建议 4~5 根。
+            • 连阳最小累计涨幅（默认 2.0%）：过滤原地微幅波动的假阳线，确保实打实推高。
+
+            【五、🤫 横盘吸筹 参数详解（阶段 1 提前 1~4 小时潜伏）】
+            专抓「价格装死横盘，但合约持仓量 OI 悄悄暴涨」的狗庄建仓信号：
+            • 4小时最大横盘振幅（默认 6.5%）：振幅越小说明盘面被压得越紧、吸筹越充分。
+            • 1h/4h OI 偷涨最低增幅（默认 10%）：价格没动但 OI 增幅超 10%~20% 往往预示即将变盘拉升。
+
+            【六、公共狗庄硬核加成（自动叠加到所有策略）】
+            • 💎 期现价差：合约低于现货 ≥0.25%（现货领涨逼空）+10 分；合约高于现货 ≥0.5%（散户追高）-10 分。
+            • 🐋 大户/散户多空比背离（币安）：大户偏多且散户偏空 +8 分。
+            • 🧱 流动性买墙 & 💥 清算地图：买墙护盘 +6 / 上方卖墙 -6；上方空头燃料足 +6 / 下方未扫多头清算 -6。
+            • ⚠️ 派发防接盘锁：价涨但 OI 反跌 ≤-3% 重扣 15 分，防止接庄家出货盘。
+
+            【七、3 套实战推荐配置】
+            1. ⚡ 极早潜伏：成交额 300万U | 报警线 70分 | 推土机 4根4阳/涨幅2~12% | 连阳 4根/1.5% | 吸筹 OI≥8%
+            2. ⚖️ 默认均衡：成交额 500万U | 报警线 75分 | 推土机 6根5阳/涨幅2.5~18% | 连阳 4根/2% | 吸筹 OI≥10%
+            3. 🛡️ 严选高胜率：成交额 1000万U | 报警线 80分 | 推土机 6根6阳/R²≥0.88 | 连阳 5根/3% | 吸筹 OI≥15%
         """.trimIndent()
 
         val dp = resources.displayMetrics.density
@@ -2219,6 +2404,7 @@ class MainActivity : AppCompatActivity() {
             "price" -> all.filter {
                 it.type == "price" || it.type == "alt_radar" ||
                     it.type == "alt_ignition" || it.type == "alt_steady" ||
+                    it.type == "alt_green" || it.type == "alt_accum" ||
                     it.type == "alt_pullback" || it.type == "alt_surge"
             }
             else -> all.filter { it.type == currentMsgFilter }
@@ -2608,15 +2794,7 @@ class MainActivity : AppCompatActivity() {
                         binding.switchAltRadarEnabled.isChecked = cfg.enabled
                         syncingRadarSwitch = false
 
-                        binding.btnIgnModeVibrate.setBackgroundResource(if (cfg.ignitionVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnIgnModeVibrate.setTextColor(Color.parseColor(if (cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
-                        binding.btnIgnModeOnly.setBackgroundResource(if (!cfg.ignitionVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnIgnModeOnly.setTextColor(Color.parseColor(if (!cfg.ignitionVibrateEnabled) "#F0B90B" else "#8A9BB5"))
-
-                        binding.btnSteadyModeVibrate.setBackgroundResource(if (cfg.steadyClimbVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnSteadyModeVibrate.setTextColor(Color.parseColor(if (cfg.steadyClimbVibrateEnabled) "#F0B90B" else "#8A9BB5"))
-                        binding.btnSteadyModeOnly.setBackgroundResource(if (!cfg.steadyClimbVibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
-                        binding.btnSteadyModeOnly.setTextColor(Color.parseColor(if (!cfg.steadyClimbVibrateEnabled) "#F0B90B" else "#8A9BB5"))
+                        syncStrategyDrawerUi(cfg, repo.altSurgeConfig.value)
 
                         if (!cfg.enabled) {
                             binding.tvRadarScanMeta.text = "已关闭自动检测 · 点右上开关一键恢复"
@@ -2653,6 +2831,8 @@ class MainActivity : AppCompatActivity() {
                         syncingSurgeSwitch = true
                         binding.switchAltSurgeEnabled.isChecked = cfg.enabled
                         syncingSurgeSwitch = false
+
+                        syncStrategyDrawerUi(repo.altRadarConfig.value, cfg)
 
                         binding.btnSurgeModeVibrate.setBackgroundResource(if (cfg.vibrateEnabled) R.drawable.bg_chip_active else R.drawable.bg_chip)
                         binding.btnSurgeModeVibrate.setTextColor(Color.parseColor(if (cfg.vibrateEnabled) "#F0B90B" else "#8A9BB5"))

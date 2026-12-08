@@ -209,9 +209,12 @@ data class MonitorRuntimeStatus(
 )
 
 enum class AltStrategyType(val label: String, val shortLabel: String) {
-    IGNITION("🚀 主升点火", "主升点火"),
-    STEADY_CLIMB("🚜 推土机慢牛", "推土机慢牛"),
-    PULLBACK("🧲 回踩接多", "回踩接多")
+    IGNITION("🚀 主升点火", "点火"),
+    STEADY_CLIMB("🚜 推土机慢牛", "推土机"),
+    CONSECUTIVE_GREEN("🕯️ 连续阳线", "连阳"),
+    SIDEWAYS_ACCUM("🤫 横盘吸筹", "吸筹"),
+    RAPID_PUMP("⚡ 极速爆拉", "爆拉"),
+    PULLBACK("🧲 回踩接多", "回踩")
 }
 
 enum class RadarDataSource(val label: String) {
@@ -228,11 +231,15 @@ data class AltRadarConfig(
     val alertScoreThreshold: Int = 75,
     val enableIgnition: Boolean = true,
     val enableSteadyClimb: Boolean = true,
+    val enableConsecutiveGreen: Boolean = true,
+    val enableSidewaysAccum: Boolean = true,
     val enablePullback: Boolean = false,
     val pushAlertEnabled: Boolean = true,
     val vibrateEnabled: Boolean = true,
     val ignitionVibrateEnabled: Boolean = true,
     val steadyClimbVibrateEnabled: Boolean = true,
+    val consecutiveGreenVibrateEnabled: Boolean = true,
+    val sidewaysAccumVibrateEnabled: Boolean = true,
     val pullbackVibrateEnabled: Boolean = true,
     val cooldownMinutes: Int = 30,
     val btcRedLightFilter: Boolean = true,
@@ -245,10 +252,16 @@ data class AltRadarConfig(
     // 推土机慢牛专属自定义参数
     val steadyCandleCount: Int = 6,
     val steadyMinGreenCount: Int = 5,
-    val steadyMinGainPct: Double = 4.0,
+    val steadyMinGainPct: Double = 2.5,
     val steadyMaxGainPct: Double = 18.0,
     val steadyMinR2: Double = 0.80,
-    val steadyMaxSingleAmpPct: Double = 8.5
+    val steadyMaxSingleAmpPct: Double = 8.5,
+    // 连续阳线专属自定义参数
+    val greenMinCount: Int = 4,
+    val greenMinGainPct: Double = 2.0,
+    // 横盘吸筹专属自定义参数
+    val accumMax4hAmpPct: Double = 6.5,
+    val accumMinOiPct: Double = 10.0
 )
 
 data class AltRadarSignal(
@@ -280,11 +293,14 @@ data class AltRadarSignal(
 data class AltSignalReview(
     val id: Long = System.currentTimeMillis(),
     val symbol: String,
+    val exchange: String = "Binance",
     val strategy: AltStrategyType,
     val score: Int,
     val entryPrice: Double,
     val maxHighPrice: Double,
     val lastPrice: Double,
+    val change24hPct: Double = 0.0,
+    val adviceText: String = "",
     val tagsSummary: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {

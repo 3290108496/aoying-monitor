@@ -378,7 +378,7 @@ class AppRepository private constructor(context: Context) {
         }
     }
 
-    fun updateAltReviewsWithPrices(priceMap: Map<String, Double>) {
+    fun updateAltReviewsWithPrices(priceMap: Map<String, Double>, change24hMap: Map<String, Double> = emptyMap()) {
         if (priceMap.isEmpty()) return
         synchronized(reviewLock) {
             val current = _altReviews.value
@@ -387,15 +387,34 @@ class AppRepository private constructor(context: Context) {
             val updated = current.map { r ->
                 val p = priceMap[r.symbol] ?: return@map r
                 val newHigh = maxOf(r.maxHighPrice, p)
-                if (newHigh != r.maxHighPrice || p != r.lastPrice) {
+                val newChg24 = change24hMap[r.symbol] ?: r.change24hPct
+                if (newHigh != r.maxHighPrice || p != r.lastPrice || newChg24 != r.change24hPct) {
                     changed = true
-                    r.copy(maxHighPrice = newHigh, lastPrice = p)
+                    r.copy(maxHighPrice = newHigh, lastPrice = p, change24hPct = newChg24)
                 } else r
             }
             if (changed) {
                 _altReviews.value = updated
                 prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(updated)).apply()
             }
+        }
+    }
+
+    fun deleteAltReviewsBySymbolAndDay(symbol: String, dayKey: String) {
+        synchronized(reviewLock) {
+            val next = _altReviews.value.filterNot {
+                it.symbol.equals(symbol, ignoreCase = true) && reviewDayKey(it.createdAt) == dayKey
+            }
+            _altReviews.value = next
+            prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
+        }
+    }
+
+    fun deleteAltReviewsByDay(dayKey: String) {
+        synchronized(reviewLock) {
+            val next = _altReviews.value.filterNot { reviewDayKey(it.createdAt) == dayKey }
+            _altReviews.value = next
+            prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
         }
     }
 
@@ -545,15 +564,20 @@ class AppRepository private constructor(context: Context) {
             val parsed = gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig()
             val legacyVib = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true
             val hasV155 = raw.contains("ignMin24hPct")
+            val hasV156 = raw.contains("greenMinCount")
             parsed.copy(
                 dataSource = if (raw.contains("dataSource") && parsed.dataSource != null) parsed.dataSource else RadarDataSource.DUAL,
                 pollIntervalSec = if (raw.contains("pollIntervalSec")) parsed.pollIntervalSec.coerceIn(15, 300) else 30,
                 minVolume24hMillion = if (hasV155) parsed.minVolume24hMillion.coerceIn(0.5, 500.0) else 5.0,
                 enableSteadyClimb = if (raw.contains("enableSteadyClimb")) parsed.enableSteadyClimb else true,
+                enableConsecutiveGreen = if (hasV156) parsed.enableConsecutiveGreen else true,
+                enableSidewaysAccum = if (hasV156) parsed.enableSidewaysAccum else true,
                 enablePullback = false,
                 vibrateEnabled = legacyVib,
                 ignitionVibrateEnabled = if (raw.contains("ignitionVibrateEnabled")) parsed.ignitionVibrateEnabled else legacyVib,
                 steadyClimbVibrateEnabled = if (raw.contains("steadyClimbVibrateEnabled")) parsed.steadyClimbVibrateEnabled else legacyVib,
+                consecutiveGreenVibrateEnabled = if (hasV156) parsed.consecutiveGreenVibrateEnabled else legacyVib,
+                sidewaysAccumVibrateEnabled = if (hasV156) parsed.sidewaysAccumVibrateEnabled else legacyVib,
                 pullbackVibrateEnabled = if (raw.contains("pullbackVibrateEnabled")) parsed.pullbackVibrateEnabled else legacyVib,
                 cooldownMinutes = if (parsed.cooldownMinutes <= 0) 30 else parsed.cooldownMinutes,
                 btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true,
@@ -564,10 +588,14 @@ class AppRepository private constructor(context: Context) {
                 ignMinVolRatio = if (hasV155) parsed.ignMinVolRatio.coerceIn(1.0, 20.0) else 1.8,
                 steadyCandleCount = if (hasV155) parsed.steadyCandleCount.coerceIn(4, 12) else 6,
                 steadyMinGreenCount = if (hasV155) parsed.steadyMinGreenCount.coerceIn(3, 12) else 5,
-                steadyMinGainPct = if (hasV155) parsed.steadyMinGainPct.coerceIn(1.0, 50.0) else 4.0,
+                steadyMinGainPct = if (hasV156) parsed.steadyMinGainPct.coerceIn(1.0, 50.0) else 2.5,
                 steadyMaxGainPct = if (hasV155) parsed.steadyMaxGainPct.coerceIn(3.0, 100.0) else 18.0,
                 steadyMinR2 = if (hasV155) parsed.steadyMinR2.coerceIn(0.50, 0.98) else 0.80,
-                steadyMaxSingleAmpPct = if (hasV155) parsed.steadyMaxSingleAmpPct.coerceIn(2.0, 30.0) else 8.5
+                steadyMaxSingleAmpPct = if (hasV155) parsed.steadyMaxSingleAmpPct.coerceIn(2.0, 30.0) else 8.5,
+                greenMinCount = if (hasV156) parsed.greenMinCount.coerceIn(3, 10) else 4,
+                greenMinGainPct = if (hasV156) parsed.greenMinGainPct.coerceIn(0.5, 30.0) else 2.0,
+                accumMax4hAmpPct = if (hasV156) parsed.accumMax4hAmpPct.coerceIn(2.0, 20.0) else 6.5,
+                accumMinOiPct = if (hasV156) parsed.accumMinOiPct.coerceIn(3.0, 100.0) else 10.0
             )
         }.getOrDefault(AltRadarConfig())
     }
@@ -617,7 +645,17 @@ class AppRepository private constructor(context: Context) {
         private const val MAX_MESSAGES = 200
         private const val MAX_RECENT_ORDERS = 80
         private const val MAX_PNL_ORDERS = 1000
-        private const val MAX_ALT_REVIEWS = 100
+        private const val MAX_ALT_REVIEWS = 300
+
+        /**
+         * 交易所 24h 日线周期键（UTC 00:00 = 北京时间 08:00 起算），例如 "2026-12-09"
+         */
+        fun reviewDayKey(epochMs: Long): String {
+            val utcSdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            return utcSdf.format(java.util.Date(epochMs))
+        }
 
         val DEFAULT_QUICK_COINS = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT", "PEPEUSDT")
 

@@ -484,7 +484,7 @@
                             android:checked="true" />
                     </LinearLayout>
 
-                    <!-- Row 1: 主升点火 独立通知方式 -->
+                    <!-- Compact Bar: 策略管理折叠开关 + 立即扫描 -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -493,158 +493,345 @@
                         android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🚀 点火"
-                            android:textColor="#F0B90B"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnIgnModeVibrate"
+                            android:id="@+id/btnToggleStrategyDrawer"
                             android:layout_width="0dp"
-                            android:layout_height="26dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1.25"
-                            android:background="@drawable/bg_chip_active"
-                            android:gravity="center"
-                            android:text="🔔 通知+震动2次"
-                            android:textColor="@color/accent_amber"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnIgnModeOnly"
-                            android:layout_width="0dp"
-                            android:layout_height="26dp"
-                            android:layout_marginStart="5dp"
-                            android:layout_weight="0.85"
+                            android:layout_height="28dp"
+                            android:layout_weight="1"
                             android:background="@drawable/bg_chip"
                             android:gravity="center"
-                            android:text="🔕 仅通知"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="10.5sp" />
+                            android:text="🎛️ 策略管理 (已启 5/5) ▾"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/btnRadarScanNow"
                             android:layout_width="wrap_content"
-                            android:layout_height="26dp"
-                            android:layout_marginStart="6dp"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="8dp"
                             android:background="@drawable/bg_btn_amber"
                             android:gravity="center"
-                            android:paddingHorizontal="9dp"
+                            android:paddingHorizontal="12dp"
                             android:text="🔄 扫描"
                             android:textColor="#111827"
-                            android:textSize="10.5sp"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
-                    <!-- Row 2: 推土机慢牛 独立通知方式 -->
+                    <!-- Collapsible Modular Strategy Drawer (Hidden by Default) -->
                     <LinearLayout
+                        android:id="@+id/radarStrategyDrawer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="🚜 慢牛"
-                            android:textColor="#34D399"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnSteadyModeVibrate"
-                            android:layout_width="0dp"
-                            android:layout_height="26dp"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1.25"
-                            android:background="@drawable/bg_chip_active"
-                            android:gravity="center"
-                            android:text="🔔 通知+震动2次"
-                            android:textColor="@color/accent_amber"
-                            android:textSize="10.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnSteadyModeOnly"
-                            android:layout_width="0dp"
-                            android:layout_height="26dp"
-                            android:layout_marginStart="5dp"
-                            android:layout_weight="0.85"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:text="🔕 仅通知"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="10.5sp" />
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
                         <View
-                            android:layout_width="58dp"
+                            android:layout_width="match_parent"
                             android:layout_height="1dp"
-                            android:layout_marginStart="6dp" />
+                            android:layout_marginBottom="6dp"
+                            android:background="#263348" />
+
+                        <!-- Strategy 1: 🚀 主升点火 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:id="@+id/btnToggleIgn"
+                                android:layout_width="76dp"
+                                android:layout_height="26dp"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🚀 点火 开"
+                                android:textColor="#F0B90B"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnIgnModeVibrate"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1.25"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🔔 通知+震2次"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnIgnModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="🔕 仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <!-- Strategy 2: 🚜 推土机慢牛 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:id="@+id/btnToggleSteady"
+                                android:layout_width="76dp"
+                                android:layout_height="26dp"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🚜 推土 开"
+                                android:textColor="#34D399"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnSteadyModeVibrate"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1.25"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🔔 通知+震2次"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnSteadyModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="🔕 仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <!-- Strategy 3: 🕯️ 连续阳线 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:id="@+id/btnToggleGreen"
+                                android:layout_width="76dp"
+                                android:layout_height="26dp"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🕯️ 连阳 开"
+                                android:textColor="#4ADE80"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnGreenModeVibrate"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1.25"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🔔 通知+震2次"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnGreenModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="🔕 仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <!-- Strategy 4: 🤫 横盘吸筹 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:id="@+id/btnToggleAccum"
+                                android:layout_width="76dp"
+                                android:layout_height="26dp"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🤫 吸筹 开"
+                                android:textColor="#C084FC"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnAccumModeVibrate"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1.25"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🔔 通知+震2次"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnAccumModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="🔕 仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <!-- Strategy 5: ⚡ 极速爆拉 (Linked with 涨幅异动) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+                            <TextView
+                                android:id="@+id/btnToggleRapid"
+                                android:layout_width="76dp"
+                                android:layout_height="26dp"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="⚡ 爆拉 开"
+                                android:textColor="#FB7185"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnRapidModeVibrate"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1.25"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:text="🔔 通知+震1次"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/btnRapidModeOnly"
+                                android:layout_width="0dp"
+                                android:layout_height="26dp"
+                                android:layout_marginStart="5dp"
+                                android:layout_weight="0.85"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:text="🔕 仅通知"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Radar Category Chips -->
-                <LinearLayout
+                <!-- Radar Category Chips (Horizontal Scrollable) -->
+                <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="12dp"
-                    android:paddingBottom="8dp">
+                    android:scrollbars="none">
 
-                    <TextView
-                        android:id="@+id/btnRadarFilterAll"
+                    <LinearLayout
                         android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:background="@drawable/bg_chip_active"
-                        android:gravity="center"
-                        android:paddingHorizontal="10dp"
-                        android:text="全部"
-                        android:textColor="@color/accent_amber"
-                        android:textSize="11sp" />
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="12dp"
+                        android:paddingBottom="8dp">
 
-                    <TextView
-                        android:id="@+id/btnRadarFilterIgnition"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="9dp"
-                        android:text="🚀 主升点火"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        <TextView
+                            android:id="@+id/btnRadarFilterAll"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_chip_active"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="全部"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="11sp" />
 
-                    <TextView
-                        android:id="@+id/btnRadarFilterSteady"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="9dp"
-                        android:text="🚜 推土机"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        <TextView
+                            android:id="@+id/btnRadarFilterIgnition"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🚀 点火"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
 
-                    <TextView
-                        android:id="@+id/btnRadarFilterReview"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="9dp"
-                        android:text="📊 胜率复盘"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
+                        <TextView
+                            android:id="@+id/btnRadarFilterSteady"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🚜 推土机"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
 
-                <!-- Review Summary Strip (visible only in 胜率复盘 sub-filter) -->
+                        <TextView
+                            android:id="@+id/btnRadarFilterGreen"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🕯️ 连续阳线"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnRadarFilterAccum"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="🤫 横盘吸筹"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <TextView
+                            android:id="@+id/btnRadarFilterReview"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="📊 胜率复盘"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
+                <!-- Review Summary Strip (24h Per-Type Win Rate + Global Expand/Collapse + Clear) -->
                 <LinearLayout
                     android:id="@+id/radarReviewHeader"
                     android:layout_width="match_parent"
@@ -652,30 +839,74 @@
                     android:layout_marginHorizontal="12dp"
                     android:layout_marginBottom="8dp"
                     android:background="@drawable/bg_card"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
+                    android:orientation="vertical"
                     android:padding="10dp"
                     android:visibility="gone">
 
                     <TextView
                         android:id="@+id/tvRadarReviewSummary"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="共 0 条高分信号 · 胜率 --"
+                        android:text="今日(08:00起) 0 币 · 胜率 --"
                         android:textColor="@color/text_primary"
-                        android:textSize="11.5sp" />
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
 
                     <TextView
-                        android:id="@+id/btnClearRadarReviews"
-                        android:layout_width="wrap_content"
-                        android:layout_height="26dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:paddingHorizontal="8dp"
-                        android:text="清空复盘"
-                        android:textColor="#FCA5A5"
+                        android:id="@+id/tvRadarReviewByType"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="各类型 24h 胜率：暂无数据"
+                        android:textColor="#93C5FD"
                         android:textSize="10.5sp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="7dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnReviewExpandAll"
+                            android:layout_width="wrap_content"
+                            android:layout_height="25dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="📂 展开全部"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="10.5sp" />
+
+                        <TextView
+                            android:id="@+id/btnReviewCollapseAll"
+                            android:layout_width="wrap_content"
+                            android:layout_height="25dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="📁 收起全部"
+                            android:textColor="#CBD5E1"
+                            android:textSize="10.5sp" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/btnClearRadarReviews"
+                            android:layout_width="wrap_content"
+                            android:layout_height="25dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="9dp"
+                            android:text="清空全部"
+                            android:textColor="#FCA5A5"
+                            android:textSize="10.5sp" />
+                    </LinearLayout>
                 </LinearLayout>
 
                 <TextView

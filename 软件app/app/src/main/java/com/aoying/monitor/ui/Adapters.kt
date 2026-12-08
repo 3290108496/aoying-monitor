@@ -8,9 +8,11 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.databinding.ItemAlertBinding
-import com.aoying.monitor.databinding.ItemAltReviewBinding
+import com.aoying.monitor.databinding.ItemAltReviewDayBinding
+import com.aoying.monitor.databinding.ItemAltReviewGroupBinding
 import com.aoying.monitor.databinding.ItemAltSignalBinding
 import com.aoying.monitor.databinding.ItemAltSurgeBinding
 import com.aoying.monitor.databinding.ItemMessageBinding
@@ -404,6 +406,9 @@ class AltSignalAdapter(
                 when (item.strategy) {
                     AltStrategyType.IGNITION -> "#F0B90B"
                     AltStrategyType.STEADY_CLIMB -> "#34D399"
+                    AltStrategyType.CONSECUTIVE_GREEN -> "#4ADE80"
+                    AltStrategyType.SIDEWAYS_ACCUM -> "#C084FC"
+                    AltStrategyType.RAPID_PUMP -> "#FB7185"
                     AltStrategyType.PULLBACK -> "#38BDF8"
                 }
             )
@@ -473,43 +478,307 @@ class AltSignalAdapter(
 }
 
 class AltReviewAdapter(
-    private val onOpenChart: (String) -> Unit
-) : RecyclerView.Adapter<AltReviewAdapter.VH>() {
+    private val onOpenChart: (String) -> Unit,
+    private val onOpenHeatmap: (String) -> Unit,
+    private val onDeleteCoinGroup: (symbol: String, dayKey: String) -> Unit,
+    private val onDeleteDay: (dayKey: String) -> Unit
+) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    private var items: List<AltSignalReview> = emptyList()
+    private sealed class ReviewRow {
+        data class DayHeader(
+            val dayKey: String,
+            val isToday: Boolean,
+            val coinCount: Int,
+            val pushCount: Int,
+            val winRatePct: Double,
+            val avgMaxPct: Double,
+            val byTypeSummary: String,
+            val expanded: Boolean
+        ) : ReviewRow()
+
+        data class CoinGroup(
+            val dayKey: String,
+            val symbol: String,
+            val exchange: String,
+            val pushes: List<AltSignalReview>, // chronological ascending
+            val latestPrice: Double,
+            val change24hPct: Double,
+            val firstEntryPrice: Double,
+            val maxHighPrice: Double
+        ) : ReviewRow() {
+            val groupKey: String get() = "$dayKey|$symbol"
+            val maxGainPct: Double
+                get() = if (firstEntryPrice > 0.0) ((maxHighPrice - firstEntryPrice) / firstEntryPrice) * 100.0 else 0.0
+            val curGainPct: Double
+                get() = if (firstEntryPrice > 0.0) ((latestPrice - firstEntryPrice) / firstEntryPrice) * 100.0 else 0.0
+        }
+    }
+
+    private var rawReviews: List<AltSignalReview> = emptyList()
+    private var rows: List<ReviewRow> = emptyList()
+
+    // 历史日期默认折叠；记录用户手动展开过的历史 dayKey
+    private val expandedHistoryDays = HashSet<String>()
+    // 单币卡片默认折叠；记录用户手动展开的 "dayKey|symbol"
+    private val expandedCoinGroups = HashSet<String>()
 
     fun submit(list: List<AltSignalReview>) {
-        items = list
+        rawReviews = list
+        rebuildRows()
+    }
+
+    fun expandAll() {
+        val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
+        for (r in rawReviews) {
+            val dk = AppRepository.reviewDayKey(r.createdAt)
+            if (dk == todayKey || expandedHistoryDays.contains(dk)) {
+                expandedCoinGroups.add("$dk|${r.symbol}")
+            }
+        }
         notifyDataSetChanged()
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val b = ItemAltReviewBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-        return VH(b)
+    fun collapseAll() {
+        expandedCoinGroups.clear()
+        notifyDataSetChanged()
     }
 
-    override fun onBindViewHolder(holder: VH, position: Int) {
-        val item = items[position]
-        val b = holder.binding
-        b.tvRevStrategy.text = item.strategy.shortLabel
-        b.tvRevSymbol.text = item.symbol
-        b.tvRevScore.text = "${item.score}分"
+    private fun rebuildRows() {
+        val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
+        val byDay = rawReviews.groupBy { AppRepository.reviewDayKey(it.createdAt) }
+        val sortedDays = byDay.keys.sortedDescending()
+        val out = mutableListOf<ReviewRow>()
 
-        val maxPct = item.maxGainPct
-        val curPct = item.lastGainPct
-        b.tvRevMaxGain.text = "最高 ${if (maxPct >= 0) "+" else ""}${String.format("%.2f", maxPct)}%"
-        b.tvRevMaxGain.setTextColor(Color.parseColor(if (maxPct >= 2.0) "#0ECB81" else "#F0B90B"))
+        for (dayKey in sortedDays) {
+            val dayItems = byDay[dayKey].orEmpty()
+            val isToday = (dayKey == todayKey)
+            val byCoin = dayItems.groupBy { it.symbol }
+            val coinGroups = byCoin.map { (sym, list) ->
+                val asc = list.sortedBy { it.createdAt }
+                val latest = asc.last()
+                val first = asc.first()
+                ReviewRow.CoinGroup(
+                    dayKey = dayKey,
+                    symbol = sym,
+                    exchange = latest.exchange.ifBlank { "Binance" },
+                    pushes = asc,
+                    latestPrice = latest.lastPrice,
+                    change24hPct = latest.change24hPct,
+                    firstEntryPrice = first.entryPrice,
+                    maxHighPrice = asc.maxOf { it.maxHighPrice }
+                )
+            }.sortedByDescending { it.pushes.last().createdAt }
 
-        val curSign = if (curPct >= 0) "+" else ""
-        b.tvRevPrices.text =
-            "信号价 ${FormatUtils.formatPrice(item.entryPrice)} → 现价 ${FormatUtils.formatPrice(item.lastPrice)} ($curSign${String.format("%.2f", curPct)}%)"
-        b.tvRevMeta.text = "${FormatUtils.formatTimeFull(item.createdAt)} · ${item.tagsSummary}"
-        b.root.setOnClickListener { onOpenChart(item.symbol) }
+            if (!isToday) {
+                val winCoins = coinGroups.count { it.maxGainPct >= 2.0 }
+                val winRate = if (coinGroups.isNotEmpty()) (winCoins * 100.0) / coinGroups.size else 0.0
+                val avgMax = if (coinGroups.isNotEmpty()) coinGroups.map { it.maxGainPct }.average() else 0.0
+                val isDayExpanded = expandedHistoryDays.contains(dayKey)
+                out.add(
+                    ReviewRow.DayHeader(
+                        dayKey = dayKey,
+                        isToday = false,
+                        coinCount = coinGroups.size,
+                        pushCount = dayItems.size,
+                        winRatePct = winRate,
+                        avgMaxPct = avgMax,
+                        byTypeSummary = formatByTypeWinRate(dayItems),
+                        expanded = isDayExpanded
+                    )
+                )
+                if (isDayExpanded) {
+                    out.addAll(coinGroups)
+                }
+            } else {
+                out.addAll(coinGroups)
+            }
+        }
+        rows = out
+        notifyDataSetChanged()
     }
 
-    override fun getItemCount(): Int = items.size
+    override fun getItemViewType(position: Int): Int {
+        return when (rows[position]) {
+            is ReviewRow.DayHeader -> VIEW_DAY_HEADER
+            is ReviewRow.CoinGroup -> VIEW_COIN_GROUP
+        }
+    }
 
-    class VH(val binding: ItemAltReviewBinding) : RecyclerView.ViewHolder(binding.root)
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == VIEW_DAY_HEADER) {
+            DayVH(ItemAltReviewDayBinding.inflate(inflater, parent, false))
+        } else {
+            GroupVH(ItemAltReviewGroupBinding.inflate(inflater, parent, false))
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val row = rows[position]) {
+            is ReviewRow.DayHeader -> bindDayHeader((holder as DayVH).binding, row)
+            is ReviewRow.CoinGroup -> bindCoinGroup((holder as GroupVH).binding, row)
+        }
+    }
+
+    private fun bindDayHeader(b: ItemAltReviewDayBinding, row: ReviewRow.DayHeader) {
+        val shortDay = if (row.dayKey.length >= 10) row.dayKey.substring(5) else row.dayKey
+        b.tvDayFoldArrow.text = if (row.expanded) "▼" else "▶"
+        b.tvDayTitle.text = "📅 $shortDay (历史) · ${row.coinCount}币/${row.pushCount}推 · 胜率${String.format(java.util.Locale.US, "%.1f", row.winRatePct)}% · 均+${String.format(java.util.Locale.US, "%.1f", row.avgMaxPct)}%"
+        b.tvDayByType.text = row.byTypeSummary.ifBlank { "无分类型统计" }
+
+        b.root.setOnClickListener {
+            if (expandedHistoryDays.contains(row.dayKey)) {
+                expandedHistoryDays.remove(row.dayKey)
+            } else {
+                expandedHistoryDays.add(row.dayKey)
+            }
+            rebuildRows()
+        }
+        b.btnDeleteDay.setOnClickListener { onDeleteDay(row.dayKey) }
+    }
+
+    private fun bindCoinGroup(b: ItemAltReviewGroupBinding, row: ReviewRow.CoinGroup) {
+        val nowTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            .format(java.util.Date(System.currentTimeMillis()))
+        b.tvGrpNowTime.text = "🕐$nowTimeStr"
+        b.tvGrpSymbol.text = row.symbol
+        b.tvGrpExchange.text = if (row.exchange.equals("Binance", ignoreCase = true)) "BN" else row.exchange
+        b.tvGrpExchange.setTextColor(
+            Color.parseColor(if (row.exchange == "Bybit") "#FDBA74" else "#93C5FD")
+        )
+        b.tvGrpCount.text = "推${row.pushes.size}次"
+
+        val chgSign = if (row.change24hPct >= 0.0) "+" else ""
+        val chgPart = if (row.change24hPct != 0.0) " ($chgSign${String.format(java.util.Locale.US, "%.1f", row.change24hPct)}%)" else ""
+        b.tvGrpLivePrice.text = "现 ${FormatUtils.formatPrice(row.latestPrice)}$chgPart"
+        b.tvGrpLivePrice.setTextColor(
+            Color.parseColor(if (row.change24hPct >= 0.0) "#0ECB81" else "#F6465D")
+        )
+
+        val maxPct = row.maxGainPct
+        val curPct = row.curGainPct
+        val maxSign = if (maxPct >= 0.0) "+" else ""
+        val curSign = if (curPct >= 0.0) "+" else ""
+        b.tvGrpSummaryLine.text =
+            "首推 ${FormatUtils.formatPrice(row.firstEntryPrice)} → 最高 ${FormatUtils.formatPrice(row.maxHighPrice)} ($maxSign${String.format(java.util.Locale.US, "%.2f", maxPct)}%) | 当前 $curSign${String.format(java.util.Locale.US, "%.2f", curPct)}%"
+        b.tvGrpSummaryLine.setTextColor(
+            Color.parseColor(if (maxPct >= 2.0) "#E2E8F0" else "#CBD5E1")
+        )
+
+        val isExpanded = expandedCoinGroups.contains(row.groupKey)
+        b.tvGrpExpandArrow.text = if (isExpanded) "▴" else "▾"
+        b.reviewDetailsWrapper.visibility = if (isExpanded) View.VISIBLE else View.GONE
+
+        if (isExpanded) {
+            val container = b.reviewDetailsContainer
+            container.removeAllViews()
+            val ctx = container.context
+            val dp = ctx.resources.displayMetrics.density
+            val timeFmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+
+            row.pushes.forEachIndexed { idx, p ->
+                val block = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (7 * dp).toInt() }
+                }
+
+                val pTime = timeFmt.format(java.util.Date(p.createdAt))
+                val pMax = p.maxGainPct
+                val pCur = p.lastGainPct
+                val stratColor = when (p.strategy) {
+                    AltStrategyType.IGNITION -> "#F0B90B"
+                    AltStrategyType.STEADY_CLIMB -> "#34D399"
+                    AltStrategyType.CONSECUTIVE_GREEN -> "#4ADE80"
+                    AltStrategyType.SIDEWAYS_ACCUM -> "#C084FC"
+                    AltStrategyType.RAPID_PUMP -> "#FB7185"
+                    AltStrategyType.PULLBACK -> "#38BDF8"
+                }
+
+                // Line 1: ① [策略 分数] 精确推送时间 @ 信号价
+                val l1 = TextView(ctx).apply {
+                    text = "${idx + 1}. [${p.strategy.label} ${p.score}分]  $pTime  @ ${FormatUtils.formatPrice(p.entryPrice)}"
+                    textSize = 11f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(stratColor))
+                }
+                // Line 2: 独立最高盈利率 | 当前盈利率
+                val l2 = TextView(ctx).apply {
+                    val ms = if (pMax >= 0) "+" else ""
+                    val cs = if (pCur >= 0) "+" else ""
+                    text = "   最高 $ms${String.format(java.util.Locale.US, "%.2f", pMax)}%  |  现盈亏 $cs${String.format(java.util.Locale.US, "%.2f", pCur)}%"
+                    textSize = 10.5f
+                    setTextColor(Color.parseColor(if (pMax >= 2.0) "#0ECB81" else "#F0B90B"))
+                }
+                block.addView(l1)
+                block.addView(l2)
+
+                // Line 3: 💡 建议分析
+                if (p.adviceText.isNotBlank()) {
+                    val l3 = TextView(ctx).apply {
+                        text = "   💡 建议：${p.adviceText}"
+                        textSize = 10.5f
+                        setTextColor(Color.parseColor("#FDE68A"))
+                    }
+                    block.addView(l3)
+                }
+
+                // Line 4: 指标摘要
+                if (p.tagsSummary.isNotBlank()) {
+                    val l4 = TextView(ctx).apply {
+                        text = "   指标：${p.tagsSummary}"
+                        textSize = 10f
+                        setTextColor(Color.parseColor("#8A9BB5"))
+                    }
+                    block.addView(l4)
+                }
+                container.addView(block)
+            }
+        }
+
+        b.reviewGroupHeader.setOnClickListener {
+            if (expandedCoinGroups.contains(row.groupKey)) {
+                expandedCoinGroups.remove(row.groupKey)
+            } else {
+                expandedCoinGroups.add(row.groupKey)
+            }
+            notifyItemChanged(b.root.let { rows.indexOf(row) }.coerceAtLeast(0))
+        }
+        b.btnGrpDelete.setOnClickListener { onDeleteCoinGroup(row.symbol, row.dayKey) }
+        b.btnGrpOpenChart.setOnClickListener { onOpenChart(row.symbol) }
+        b.btnGrpOpenHeatmap.setOnClickListener { onOpenHeatmap(row.symbol) }
+    }
+
+    override fun getItemCount(): Int = rows.size
+
+    class DayVH(val binding: ItemAltReviewDayBinding) : RecyclerView.ViewHolder(binding.root)
+    class GroupVH(val binding: ItemAltReviewGroupBinding) : RecyclerView.ViewHolder(binding.root)
+
+    companion object {
+        private const val VIEW_DAY_HEADER = 1
+        private const val VIEW_COIN_GROUP = 2
+
+        fun formatByTypeWinRate(items: List<AltSignalReview>): String {
+            if (items.isEmpty()) return ""
+            val order = listOf(
+                AltStrategyType.IGNITION,
+                AltStrategyType.STEADY_CLIMB,
+                AltStrategyType.CONSECUTIVE_GREEN,
+                AltStrategyType.SIDEWAYS_ACCUM,
+                AltStrategyType.RAPID_PUMP
+            )
+            return order.mapNotNull { st ->
+                val sub = items.filter { it.strategy == st }
+                if (sub.isEmpty()) null else {
+                    val wins = sub.count { it.maxGainPct >= 2.0 }
+                    val rate = (wins * 100.0) / sub.size
+                    "${st.shortLabel} ${String.format(java.util.Locale.US, "%.0f%%", rate)}($wins/${sub.size})"
+                }
+            }.joinToString(" · ")
+        }
+    }
 }
 
 class AltSurgeAdapter(

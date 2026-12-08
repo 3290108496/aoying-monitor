@@ -172,6 +172,16 @@ object AlertNotifier {
                 shouldVibrate = repo.altRadarConfig.value.steadyClimbVibrateEnabled
                 vibLabel = if (shouldVibrate) "推土机慢牛 · 通知+震动2次" else "推土机慢牛 · 仅通知（未震动）"
             }
+            "alt_green" -> {
+                // 连续阳线：独立 2 选 1（通知+震动2次 / 仅通知）
+                shouldVibrate = repo.altRadarConfig.value.consecutiveGreenVibrateEnabled
+                vibLabel = if (shouldVibrate) "连续阳线 · 通知+震动2次" else "连续阳线 · 仅通知（未震动）"
+            }
+            "alt_accum" -> {
+                // 横盘吸筹：独立 2 选 1（通知+震动2次 / 仅通知）
+                shouldVibrate = repo.altRadarConfig.value.sidewaysAccumVibrateEnabled
+                vibLabel = if (shouldVibrate) "横盘吸筹 · 通知+震动2次" else "横盘吸筹 · 仅通知（未震动）"
+            }
             "alt_pullback" -> {
                 // 回踩接多：独立 2 选 1（通知+震动2次 / 仅通知）
                 shouldVibrate = repo.altRadarConfig.value.pullbackVibrateEnabled
@@ -249,7 +259,7 @@ object AlertNotifier {
         if (shouldVibrate) {
             when (type) {
                 "alt_surge" -> VibrationHelper.vibrateOnceSimple(appCtx, customLabel = title)
-                "alt_ignition", "alt_steady", "alt_pullback", "alt_radar" -> VibrationHelper.vibrateTwiceSimple(appCtx, customLabel = title)
+                "alt_ignition", "alt_steady", "alt_green", "alt_accum", "alt_pullback", "alt_radar" -> VibrationHelper.vibrateTwiceSimple(appCtx, customLabel = title)
                 "error" -> VibrationHelper.vibrateErrorOnce(appCtx, customLabel = title)
                 "trader" -> VibrationHelper.vibrateTraderDoubleX3(
                     appCtx,
