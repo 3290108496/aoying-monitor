@@ -3,12 +3,16 @@ package com.aoying.monitor.network
 import android.content.Context
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
+import com.aoying.monitor.model.AltRadarConfig
 import com.aoying.monitor.model.AltRadarSignal
 import com.aoying.monitor.model.AltSignalReview
 import com.aoying.monitor.model.AltStrategyType
+import com.aoying.monitor.model.RadarDataSource
 import com.aoying.monitor.service.AlertNotifier
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -18,31 +22,35 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.sqrt
 
+/**
+ * 山寨猎庄双所融合引擎（Binance + Bybit）：
+ * - 支持双所融合 / 仅 Binance / 仅 Bybit
+ * - Binance 内置 fapi / fapi1~fapi4 多域名容灾；若当前节点被币安 451 封禁，自动无缝切 Bybit 全量 500+ 山寨
+ * - 策略① 🚀 主升点火（OI + 放量 + 抗跌突破 + 连续放量确认 + 防墓碑针 + 流动性/爆仓热力）
+ * - 策略② 🚜 推土机慢牛（15m 稳步碎步爬升前期探测 + 线性拟合度 R² + 横盘基座 + 盘口买墙）
+ */
 class AltcoinRadarEngine(
     private val context: Context,
     private val repo: AppRepository
 ) {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
         .build()
-
-    // Cooldown map: "SYMBOL|STRATEGY" -> lastAlertEpochMs
-    private val alertCooldownMap = ConcurrentHashMap<String, Long>()
-
-    // Liquidity persistence memory: "SYMBOL|BID|bucket" -> consecutive rounds observed
-    private val liquidityMemoryMap = ConcurrentHashMap<String, Int>()
 
     @Volatile
     private var scanning = false
 
     private data class RawTicker24h(
         val symbol: String,
+        val exchange: String, // "Binance" or "Bybit"
         val price: Double,
         val chg24hPct: Double,
         val high24h: Double,
-        val quoteVol24h: Double
+        val quoteVol24h: Double,
+        val fundingRatePct: Double = 0.0
     )
 
     private data class Candle(
@@ -51,10 +59,17 @@ class AltcoinRadarEngine(
         val low: Double,
         val close: Double,
         val quoteVol: Double,
-        val takerBuyQuoteVol: Double
+        val takerBuyQuoteVol: Double,
+        val hasRealTakerVol: Boolean = true
     ) {
         val takerBuyRatio: Double
-            get() = if (quoteVol > 0.0) (takerBuyQuoteVol / quoteVol).coerceIn(0.0, 1.0) else 0.5
+            get() = if (hasRealTakerVol && quoteVol > 0.0) {
+                (takerBuyQuoteVol / quoteVol).coerceIn(0.0, 1.0)
+            } else {
+                // Bybit K 线不自带主动买量，用 K 线收盘实体相对位置平滑估算
+                val range = (high - low).coerceAtLeast(1e-9)
+                ((close - low) / range).coerceIn(0.15, 0.85)
+            }
     }
 
     private data class LiquiditySnapshot(
@@ -99,51 +114,101 @@ class AltcoinRadarEngine(
         repo.updateAltRadarStatus { it.copy(scanning = true, errorMsg = "") }
 
         try {
-            // Stage 1: Full-market 24hr tickers + funding rates
-            val allTickers = fetchAll24hrTickers()
-            if (allTickers.isEmpty()) {
-                throw IllegalStateException("币安全市场行情拉取失败，请检查网络/节点")
-            }
-            val fundingMap = runCatching { fetchAllFundingRates() }.getOrDefault(emptyMap())
+            val useBn = cfg.dataSource == RadarDataSource.DUAL || cfg.dataSource == RadarDataSource.BINANCE_ONLY
+            val useBybit = cfg.dataSource == RadarDataSource.DUAL || cfg.dataSource == RadarDataSource.BYBIT_ONLY
 
-            // Update open signal reviews with latest prices
-            val priceMap = allTickers.associate { it.symbol to it.price }
+            var bnTickers: List<RawTicker24h> = emptyList()
+            var bybitTickers: List<RawTicker24h> = emptyList()
+
+            coroutineScope {
+                val bnJob = if (useBn) async {
+                    val tickers = runCatching { fetchBinanceAll24hrTickers() }.getOrDefault(emptyList())
+                    if (tickers.isNotEmpty()) {
+                        val fMap = runCatching { fetchBinanceFundingRates() }.getOrDefault(emptyMap())
+                        tickers.map { it.copy(fundingRatePct = fMap[it.symbol] ?: 0.0) }
+                    } else emptyList()
+                } else null
+
+                val bybitJob = if (useBybit) async {
+                    runCatching { fetchBybitAllTickers() }.getOrDefault(emptyList())
+                } else null
+
+                bnTickers = bnJob?.await() ?: emptyList()
+                bybitTickers = bybitJob?.await() ?: emptyList()
+            }
+
+            // 合并去重：双所共有优先走 Binance（深度最深 + 真实主动买盘），Bybit 独有或币安受限时走 Bybit
+            val mergedMap = LinkedHashMap<String, RawTicker24h>()
+            for (t in bnTickers) {
+                mergedMap[t.symbol] = t
+            }
+            for (t in bybitTickers) {
+                if (!mergedMap.containsKey(t.symbol)) {
+                    mergedMap[t.symbol] = t
+                }
+            }
+
+            if (mergedMap.isEmpty()) {
+                val hint = when (cfg.dataSource) {
+                    RadarDataSource.BINANCE_ONLY -> "币安合约接口不可达（节点可能受限），建议在「⚙️ 参数」切换为「双所融合」"
+                    RadarDataSource.BYBIT_ONLY -> "Bybit 合约接口不可达，请检查网络/节点"
+                    RadarDataSource.DUAL -> "Binance 与 Bybit 行情均拉取失败，请检查网络/节点"
+                }
+                throw IllegalStateException(hint)
+            }
+
+            val sourceLabel = when {
+                bnTickers.isNotEmpty() && bybitTickers.isNotEmpty() -> "双所融合 (BN+Bybit)"
+                bnTickers.isNotEmpty() -> "Binance"
+                cfg.dataSource == RadarDataSource.DUAL -> "Bybit (币安受限兜底)"
+                else -> "Bybit"
+            }
+
+            // 更新历史复盘实时价格
+            val priceMap = mergedMap.values.associate { it.symbol to it.price }
             repo.updateAltReviewsWithPrices(priceMap)
 
-            // BTC 15m red/green light
-            val btcCandles = fetchCandles("BTCUSDT", interval = "15m", limit = 4)
+            // BTC 15m 大盘红绿灯（优先用可用交易所）
+            val btcExchange = if (bnTickers.isNotEmpty()) "Binance" else "Bybit"
+            val btcCandles = runCatching { fetchCandles(btcExchange, "BTCUSDT", "15m", 4) }.getOrDefault(emptyList())
             val btc15mPct = if (btcCandles.isNotEmpty()) {
                 val last = btcCandles.last()
                 if (last.open > 0.0) ((last.close - last.open) / last.open) * 100.0 else 0.0
             } else 0.0
             val btcRedLight = btc15mPct <= -1.5
 
-            val minQuoteVol = cfg.minVolume24hMillion.coerceAtLeast(1.0) * 1_000_000.0
-            val eligible = allTickers.filter { t ->
+            val minQuoteVol = cfg.minVolume24hMillion.coerceAtLeast(0.5) * 1_000_000.0
+            val eligible = mergedMap.values.filter { t ->
                 t.symbol.endsWith("USDT") &&
                     !EXCLUDED_SYMBOLS.contains(t.symbol) &&
                     t.quoteVol24h >= minQuoteVol &&
                     t.price > 0.0
             }
 
-            // Pick Top candidates for Stage 2 deep analysis (主升点火 + 推土机慢牛，合并去重最多 10 个零 429 风险)
+            val ignMin24 = minOf(cfg.ignMin24hPct, cfg.ignMax24hPct)
+            val ignMax24 = maxOf(cfg.ignMin24hPct, cfg.ignMax24hPct)
+            val steadyMinG = minOf(cfg.steadyMinGainPct, cfg.steadyMaxGainPct)
+            val steadyMaxG = maxOf(cfg.steadyMinGainPct, cfg.steadyMaxGainPct)
+
+            // Pick Top candidates for Stage 2 deep analysis (max 10 -> zero 429 risk)
             val ignitionCandidates = if (cfg.enableIgnition) {
-                eligible.filter { it.chg24hPct in -5.0..22.0 }
+                eligible.filter { it.chg24hPct in ignMin24..ignMax24 }
                     .sortedByDescending { t ->
                         val nearHighBonus = if (t.high24h > 0.0) (t.price / t.high24h) * 20.0 else 0.0
-                        val negFundBonus = if ((fundingMap[t.symbol] ?: 0.0) <= -0.02) 8.0 else 0.0
+                        val negFundBonus = if (t.fundingRatePct <= -0.02) 8.0 else 0.0
                         val volScore = ln(t.quoteVol24h / 1_000_000.0 + 1.0) * 4.0
-                        val momentum = t.chg24hPct.coerceIn(-2.0, 18.0) * 0.9
+                        val momentum = t.chg24hPct.coerceIn(-5.0, 20.0) * 0.85
                         nearHighBonus + negFundBonus + volScore + momentum
                     }
                     .take(6)
             } else emptyList()
 
             val steadyCandidates = if (cfg.enableSteadyClimb) {
-                eligible.filter { it.chg24hPct in 3.0..22.0 }
+                eligible.filter { it.chg24hPct in 2.0..(steadyMaxG + 8.0) }
                     .sortedByDescending { t ->
                         val nearHighBonus = if (t.high24h > 0.0) (t.price / t.high24h) * 24.0 else 0.0
-                        val idealGainBonus = 12.0 - abs(t.chg24hPct - 10.0) * 0.8
+                        val idealMid = (steadyMinG + steadyMaxG) / 2.0
+                        val idealGainBonus = 12.0 - abs(t.chg24hPct - idealMid) * 0.75
                         val volScore = ln(t.quoteVol24h / 1_000_000.0 + 1.0) * 3.5
                         nearHighBonus + idealGainBonus + volScore
                     }
@@ -156,16 +221,18 @@ class AltcoinRadarEngine(
 
             val signals = mutableListOf<AltRadarSignal>()
             val now = System.currentTimeMillis()
+            val need15mCount = maxOf(16, cfg.steadyCandleCount.coerceIn(4, 12) + 8)
 
-            // Stage 2: Deep 15m + 1h(72) K-line + 500-level Orderbook Liquidity + OI + Liquidation Cluster
+            // Stage 2: Deep 15m + 1h(72) K-line + Orderbook Liquidity + 15m OI + Liquidation Cluster
             for ((idx, item) in uniqueCandidates.withIndex()) {
-                if (idx > 0) delay(90L)
-                val candles15m = runCatching { fetchCandles(item.symbol, "15m", 16) }.getOrDefault(emptyList())
+                if (idx > 0) delay(80L)
+                val ex = item.exchange
+                val candles15m = runCatching { fetchCandles(ex, item.symbol, "15m", need15mCount) }.getOrDefault(emptyList())
                 if (candles15m.size < 6) continue
 
-                val candles1h = runCatching { fetchCandles(item.symbol, "1h", 72) }.getOrDefault(emptyList())
-                val oiSeries = runCatching { fetch15mOiSeries(item.symbol, limit = 5) }.getOrDefault(emptyList())
-                val depthSnap = runCatching { fetchLiquiditySnapshot(item.symbol, item.price) }.getOrNull()
+                val candles1h = runCatching { fetchCandles(ex, item.symbol, "1h", 72) }.getOrDefault(emptyList())
+                val oiSeries = runCatching { fetch15mOiSeries(ex, item.symbol, limit = 5) }.getOrDefault(emptyList())
+                val depthSnap = runCatching { fetchLiquiditySnapshot(ex, item.symbol, item.price) }.getOrNull()
 
                 val oi15mPct = if (oiSeries.size >= 2 && oiSeries[oiSeries.size - 2] > 0.0) {
                     ((oiSeries.last() - oiSeries[oiSeries.size - 2]) / oiSeries[oiSeries.size - 2]) * 100.0
@@ -174,44 +241,45 @@ class AltcoinRadarEngine(
                     ((oiSeries.last() - oiSeries.first()) / oiSeries.first()) * 100.0
                 } else oi15mPct
 
-                val fundingPct = fundingMap[item.symbol] ?: 0.0
+                val fundingPct = item.fundingRatePct
                 val curCandle = candles15m.last()
                 val prevCandle = candles15m[candles15m.size - 2]
                 val cur15mPct = if (curCandle.open > 0.0) ((curCandle.close - curCandle.open) / curCandle.open) * 100.0 else 0.0
                 val avg15mVol = (item.quoteVol24h / 96.0).coerceAtLeast(1.0)
                 val volRatio = curCandle.quoteVol / avg15mVol
+                val prevVolRatio = prevCandle.quoteVol / avg15mVol
                 val vsBtcPct = cur15mPct - btc15mPct
                 val takerBuyPct = curCandle.takerBuyRatio * 100.0
 
                 val structure = analyzeStructure(item.price, candles1h, candles15m)
                 val liqAnalysis = analyzeLiquidationClusters(item.price, candles1h, candles15m, fundingPct)
 
-                // Strategy 1: 🚀 主升点火（含支撑/压力 + 500档流动性池 + 爆仓热力）
-                if (cfg.enableIgnition && item.chg24hPct in -5.0..22.0) {
+                // Strategy 1: 🚀 主升点火
+                if (cfg.enableIgnition && item.chg24hPct in ignMin24..ignMax24) {
                     evaluateIgnition(
-                        item, curCandle, cur15mPct, oi15mPct, volRatio, fundingPct, vsBtcPct,
-                        takerBuyPct, depthSnap, liqAnalysis, structure, now
+                        cfg, item, curCandle, cur15mPct, oi15mPct, volRatio, prevVolRatio,
+                        fundingPct, vsBtcPct, takerBuyPct, depthSnap, liqAnalysis, structure, now
                     )?.let { signals.add(it) }
                 }
 
-                // Strategy 2: 🚜 推土机慢牛（15m 稳步碎步爬升前期探测，R²≥0.85）
-                if (cfg.enableSteadyClimb && item.chg24hPct in 3.0..22.0 && candles15m.size >= 12) {
+                // Strategy 2: 🚜 推土机慢牛
+                if (cfg.enableSteadyClimb && candles15m.size >= cfg.steadyCandleCount.coerceIn(4, 12) + 4) {
                     evaluateSteadyClimb(
-                        item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct, vsBtcPct,
-                        takerBuyPct, structure, depthSnap, liqAnalysis, now
+                        cfg, item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct,
+                        vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, now
                     )?.let { signals.add(it) }
                 }
             }
 
             val sortedSignals = signals.sortedWith(
                 compareByDescending<AltRadarSignal> { it.score }
-                    .thenByDescending { it.riskRewardRatio }
                     .thenByDescending { it.oiChangePct }
             )
 
             repo.updateAltSignals(sortedSignals)
             repo.updateAltRadarStatus {
                 it.copy(
+                    sourceLabel = sourceLabel,
                     btc15mPct = btc15mPct,
                     btcRedLight = btcRedLight,
                     lastScanAt = now,
@@ -254,15 +322,12 @@ class AltcoinRadarEngine(
                         AltStrategyType.STEADY_CLIMB -> "alt_steady"
                         AltStrategyType.PULLBACK -> "alt_pullback"
                     }
-                    val title = "${sig.strategy.label} | ${sig.symbol} (${sig.score}分)"
+                    val title = "${sig.strategy.label} | ${sig.symbol} [${sig.exchange}] (${sig.score}分)"
                     val body = buildString {
                         append("现价：${FormatUtils.formatPrice(sig.price)} USDT (24h ${fmtSigned(sig.change24hPct)}%)")
                         append("\n信号：${sig.tags.joinToString(" · ")}")
                         if (sig.supportPrice > 0.0 && sig.resistancePrice > 0.0) {
                             append("\n支撑：${FormatUtils.formatPrice(sig.supportPrice)}(${sig.supportLabel}) | 压力：${FormatUtils.formatPrice(sig.resistancePrice)}(${sig.resistanceLabel})")
-                        }
-                        if (sig.refStopLossPrice > 0.0 && sig.riskRewardRatio > 0.0) {
-                            append("\n止损：${FormatUtils.formatPrice(sig.refStopLossPrice)} | 盈亏比 1:${String.format(Locale.US, "%.1f", sig.riskRewardRatio)}")
                         }
                         if (sig.liquiditySummary.isNotBlank()) {
                             append("\n盘口：${sig.liquiditySummary}")
@@ -294,12 +359,17 @@ class AltcoinRadarEngine(
         }
     }
 
+    /**
+     * 策略①：🚀 主升点火（优化版：可调参数 + 连续放量确认 + 防墓碑针长上影扣分）
+     */
     private fun evaluateIgnition(
+        cfg: AltRadarConfig,
         item: RawTicker24h,
         cur: Candle,
         cur15mPct: Double,
         oi15mPct: Double,
         volRatio: Double,
+        prevVolRatio: Double,
         fundingPct: Double,
         vsBtcPct: Double,
         takerBuyPct: Double,
@@ -308,22 +378,33 @@ class AltcoinRadarEngine(
         structure: StructureAnalysis,
         now: Long
     ): AltRadarSignal? {
+        if (cur15mPct < cfg.ignMin15mPct.coerceAtLeast(0.1)) return null
+
         var score = 0
         val tags = mutableListOf<String>()
 
+        // 1. 15m OI 增幅（支持自定义起步线）
+        val oiBase = cfg.ignMinOi15mPct.coerceAtLeast(0.5)
         when {
-            oi15mPct >= 15.0 -> { score += 30; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
-            oi15mPct >= 10.0 -> { score += 22; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
-            oi15mPct >= 5.0 -> { score += 14; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
-            oi15mPct >= 2.0 -> { score += 7; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
+            oi15mPct >= maxOf(15.0, oiBase * 3.0) -> { score += 30; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
+            oi15mPct >= maxOf(10.0, oiBase * 2.0) -> { score += 22; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
+            oi15mPct >= maxOf(5.0, oiBase * 1.4) -> { score += 14; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
+            oi15mPct >= oiBase -> { score += 7; tags.add("OI+${String.format(Locale.US, "%.1f", oi15mPct)}%") }
         }
 
+        // 2. 15m 放量倍数（支持自定义起步线 + 连续两根放量加分）
+        val volBase = cfg.ignMinVolRatio.coerceAtLeast(1.0)
         when {
-            volRatio >= 4.0 -> { score += 22; tags.add("量比${String.format(Locale.US, "%.1f", volRatio)}x") }
-            volRatio >= 2.5 -> { score += 14; tags.add("量比${String.format(Locale.US, "%.1f", volRatio)}x") }
-            volRatio >= 1.8 -> { score += 7; tags.add("量比${String.format(Locale.US, "%.1f", volRatio)}x") }
+            volRatio >= maxOf(4.0, volBase * 2.0) -> { score += 22; tags.add("量比${String.format(Locale.US, "%.1f", volRatio)}x") }
+            volRatio >= maxOf(2.5, volBase * 1.35) -> { score += 14; tags.add("量比${String.format(Locale.US, "%.1f", volRatio)}x") }
+            volRatio >= volBase -> { score += 7; tags.add("量比${String.format(Locale.US, "%.1f", volRatio)}x") }
+        }
+        if (volRatio >= volBase && prevVolRatio >= volBase * 0.8) {
+            score += 6
+            tags.add("连续放量")
         }
 
+        // 3. 相对 BTC 强弱
         if (vsBtcPct >= 3.0) {
             score += 14
             tags.add("强于BTC+${String.format(Locale.US, "%.1f", vsBtcPct)}%")
@@ -332,17 +413,20 @@ class AltcoinRadarEngine(
             tags.add("抗跌+${String.format(Locale.US, "%.1f", vsBtcPct)}%")
         }
 
+        // 4. 突破 24h 前高
         val nearHighRatio = if (item.high24h > 0.0) item.price / item.high24h else 0.0
         if (nearHighRatio >= 0.985 && cur.close > cur.open) {
             score += 10
             tags.add("突破前高")
         }
 
+        // 5. 资金费率
         when {
             fundingPct <= -0.05 -> { score += 10; tags.add("负资费逼空") }
             fundingPct <= 0.01 -> { score += 5; tags.add("资费健康") }
         }
 
+        // 6. 主动买盘占比 / 盘口托单
         if (takerBuyPct >= 56.0) {
             score += 8
             tags.add("主动买${takerBuyPct.toInt()}%")
@@ -350,16 +434,26 @@ class AltcoinRadarEngine(
             score -= 8
         }
 
+        // 7. 爆仓燃料
         if (liq.shortFuelStrong) {
             score += 6
             tags.add("空头燃料足")
         }
 
-        if (score < 60 || cur15mPct < 0.8) return null
+        // 8. 防墓碑针长上影扣分（上影占整根振幅 > 45%）
+        val fullRange = (cur.high - cur.low).coerceAtLeast(1e-9)
+        val upperWick = (cur.high - maxOf(cur.open, cur.close)).coerceAtLeast(0.0)
+        if (upperWick / fullRange > 0.45) {
+            score -= 15
+            tags.add("⚠️ 长上影抛压")
+        }
+
+        if (score < 60) return null
 
         val liqText = buildLiquiditySummary(depth, takerBuyPct)
         return AltRadarSignal(
             symbol = item.symbol,
+            exchange = item.exchange,
             strategy = AltStrategyType.IGNITION,
             score = score.coerceIn(0, 100),
             price = item.price,
@@ -381,10 +475,10 @@ class AltcoinRadarEngine(
     }
 
     /**
-     * 策略②：🚜 推土机慢牛（15m 稳定爬升前期探测）
-     * 专抓前面横盘死鱼、刚走出 5~8 根 15m 碎步连阳（总涨幅 4%~18%）、线性拟合度 R²≥0.85 的庄家控盘慢牛前期
+     * 策略②：🚜 推土机慢牛（优化版：可调根数/阳线数/涨幅/R² + 启动前横盘基座识别 + 盘口买墙护盘）
      */
     private fun evaluateSteadyClimb(
+        cfg: AltRadarConfig,
         item: RawTicker24h,
         candles15m: List<Candle>,
         cur15mPct: Double,
@@ -398,25 +492,28 @@ class AltcoinRadarEngine(
         liq: LiquidationAnalysis,
         now: Long
     ): AltRadarSignal? {
-        if (candles15m.size < 12) return null
-        val recent6 = candles15m.takeLast(6)
-        val recent8 = candles15m.takeLast(8)
-        val baseSlice = candles15m.dropLast(6).takeLast(6)
+        val n = cfg.steadyCandleCount.coerceIn(4, 12)
+        if (candles15m.size < n + 4) return null
+        val recentN = candles15m.takeLast(n)
+        val baseSlice = candles15m.dropLast(n).takeLast(minOf(6, candles15m.size - n))
 
-        // 1. 前期防追高硬门槛：近 6 根 15m 累计涨幅锁死在 +4% ~ +18%
-        val startPrice = recent6.first().open
+        // 1. 前期累计涨幅锁死在自定义区间内（防追山顶）
+        val startPrice = recentN.first().open
         if (startPrice <= 0.0) return null
-        val gain6Pct = ((item.price - startPrice) / startPrice) * 100.0
-        if (gain6Pct !in 4.0..18.0) return null
+        val gainNPct = ((item.price - startPrice) / startPrice) * 100.0
+        val minGain = minOf(cfg.steadyMinGainPct, cfg.steadyMaxGainPct)
+        val maxGain = maxOf(cfg.steadyMinGainPct, cfg.steadyMaxGainPct)
+        if (gainNPct !in minGain..maxGain) return null
 
-        // 2. 排除单根暴力插针脉冲（单根振幅 > 8% 归极速爆拉，不归稳步推土机）
-        val hasSpikeCandle = recent6.any { c ->
-            c.open > 0.0 && ((c.high - c.low) / c.open) * 100.0 > 8.5
+        // 2. 排除单根暴力插针脉冲
+        val maxAmp = cfg.steadyMaxSingleAmpPct.coerceIn(2.0, 30.0)
+        val hasSpikeCandle = recentN.any { c ->
+            c.open > 0.0 && ((c.high - c.low) / c.open) * 100.0 > maxAmp
         }
         if (hasSpikeCandle) return null
 
         // 不允许最近出现深度大阴线破坏趋势
-        val hasHeavyDump = recent6.any { c ->
+        val hasHeavyDump = recentN.any { c ->
             c.open > 0.0 && ((c.close - c.open) / c.open) * 100.0 <= -1.6
         }
         if (hasHeavyDump) return null
@@ -424,83 +521,101 @@ class AltcoinRadarEngine(
         var score = 0
         val tags = mutableListOf<String>()
 
-        // 维度 1：碎步连阳率（最高 30 分）
-        val green6 = recent6.count { it.close >= it.open }
-        val green8 = recent8.count { it.close >= it.open }
-        when {
-            green6 == 6 -> { score += 30; tags.add("15m六连阳") }
-            green6 >= 5 -> { score += 24; tags.add("近6根${green6}阳") }
-            green8 >= 6 -> { score += 18; tags.add("近8根${green8}阳") }
-            else -> return null
+        // 维度 1：碎步连阳率（最高 28 分）
+        val greenCount = recentN.count { it.close >= it.open }
+        val minGreen = cfg.steadyMinGreenCount.coerceIn(3, n)
+        if (greenCount < minGreen) return null
+        score += if (greenCount == n) {
+            tags.add("15m${n}连阳")
+            28
+        } else {
+            tags.add("近${n}根${greenCount}阳")
+            22
         }
 
-        // 维度 2：线性回归拟合度 R² + 低点步步抬高（最高 30 分）
-        val r2 = calcLinearRegressionR2(recent6.map { it.close })
+        // 维度 2：线性回归拟合度 R² + 低点步步抬高（最高 28 分）
+        val r2 = calcLinearRegressionR2(recentN.map { it.close })
+        val minR2 = cfg.steadyMinR2.coerceIn(0.50, 0.98)
+        if (r2 < minR2) return null
+
         var higherLowSteps = 0
-        for (i in 1 until recent6.size) {
-            if (recent6[i].low >= recent6[i - 1].low * 0.997) higherLowSteps++
+        for (i in 1 until recentN.size) {
+            if (recentN[i].low >= recentN[i - 1].low * 0.997) higherLowSteps++
         }
+        val needSteps = (n - 2).coerceAtLeast(2)
         when {
-            r2 >= 0.90 && higherLowSteps >= 4 -> {
-                score += 30
+            r2 >= maxOf(0.90, minR2 + 0.06) && higherLowSteps >= needSteps -> {
+                score += 28
                 tags.add("推土机R²=${String.format(Locale.US, "%.2f", r2)}")
             }
-            r2 >= 0.85 && higherLowSteps >= 3 -> {
-                score += 22
+            higherLowSteps >= (needSteps - 1).coerceAtLeast(2) -> {
+                score += 20
                 tags.add("稳步抬高R²=${String.format(Locale.US, "%.2f", r2)}")
-            }
-            r2 >= 0.78 && higherLowSteps >= 3 -> {
-                score += 14
-                tags.add("阶梯上行")
             }
             else -> return null
         }
 
-        // 维度 3：温和放量 + 1h OI 持续流入 + 主动买盘（最高 25 分）
+        // 维度 3：启动前横盘基座识别（真·死鱼刚抬头，最高 +10 分）
+        if (baseSlice.size >= 3) {
+            val baseHigh = baseSlice.maxOf { it.high }
+            val baseLow = baseSlice.minOf { it.low }.coerceAtLeast(1e-9)
+            val baseAmpPct = ((baseHigh - baseLow) / baseLow) * 100.0
+            if (baseAmpPct <= 5.0) {
+                score += 10
+                tags.add("横盘起爆")
+            } else if (baseAmpPct <= 7.5) {
+                score += 5
+            }
+        }
+
+        // 维度 4：温和放量 + 1h OI 持续流入 + 主动买盘（最高 20 分）
         val baseAvgVol = baseSlice.map { it.quoteVol }.average().coerceAtLeast(1.0)
-        val climbAvgVol = recent6.map { it.quoteVol }.average()
+        val climbAvgVol = recentN.map { it.quoteVol }.average()
         val mildVolRatio = climbAvgVol / baseAvgVol
         if (mildVolRatio in 1.3..5.0) {
-            score += 10
+            score += 8
             tags.add("温和放量${String.format(Locale.US, "%.1f", mildVolRatio)}x")
         }
         when {
-            oi1hPct >= 5.0 -> { score += 10; tags.add("OI+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
-            oi1hPct >= 2.0 -> { score += 6; tags.add("OI稳增+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
+            oi1hPct >= 5.0 -> { score += 8; tags.add("OI+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
+            oi1hPct >= 2.0 -> { score += 5; tags.add("OI稳增+${String.format(Locale.US, "%.1f", oi1hPct)}%") }
         }
         if (takerBuyPct >= 53.0) {
-            score += 5
-            tags.add("主动买${takerBuyPct.toInt()}%")
+            score += 4
+            tags.add("买盘${takerBuyPct.toInt()}%")
         }
 
-        // 维度 4：低上影抛压 + 紧贴 EMA5/10（最高 15 分）
-        val avgUpperWickRatio = recent6.map { c ->
+        // 维度 5：低抛压 + 贴均线 + 盘口买墙护盘（最高 14 分）
+        val avgUpperWickRatio = recentN.map { c ->
             val range = (c.high - c.low).coerceAtLeast(1e-9)
             val upper = (c.high - maxOf(c.open, c.close)).coerceAtLeast(0.0)
             upper / range
         }.average()
         if (avgUpperWickRatio < 0.30) {
-            score += 9
+            score += 6
             tags.add("极低抛压")
-        } else if (avgUpperWickRatio < 0.40) {
-            score += 4
         }
         val ema5 = calcEma(candles15m.map { it.close }, 5)
         if (item.price >= ema5 * 0.996) {
-            score += 6
+            score += 4
             tags.add("贴均线推升")
         }
+        if (depth != null && depth.bidAskRatio >= 1.4) {
+            score += 4
+            tags.add("🧱 买墙护盘")
+        }
 
-        // 前期标签
-        tags.add("1.5h+${String.format(Locale.US, "%.1f", gain6Pct)}%")
+        val hoursStr = String.format(Locale.US, "%.1fh", n * 0.25)
+        tags.add("${hoursStr}+${String.format(Locale.US, "%.1f", gainNPct)}%")
 
         if (score < 60) return null
 
-        val recentLow = recent6.takeLast(3).minOf { it.low }
+        val recentLow = recentN.takeLast(3).minOf { it.low }
         val refStopLoss = recentLow * 0.99
         val liqText = buildLiquiditySummary(depth, takerBuyPct)
         return AltRadarSignal(
             symbol = item.symbol,
+            exchange = item.exchange,
             strategy = AltStrategyType.STEADY_CLIMB,
             score = score.coerceIn(0, 100),
             price = item.price,
@@ -523,9 +638,6 @@ class AltcoinRadarEngine(
         )
     }
 
-    /**
-     * 计算价格序列的线性回归决定系数 R²（越接近 1.0 说明上涨越平滑像推土机，且要求斜率为正）
-     */
     private fun calcLinearRegressionR2(values: List<Double>): Double {
         val n = values.size
         if (n < 3) return 0.0
@@ -544,13 +656,10 @@ class AltcoinRadarEngine(
         if (sxx <= 0.0 || syy <= 0.0) return 0.0
         val slope = sxy / sxx
         if (slope <= 0.0) return 0.0
-        val r = sxy / kotlin.math.sqrt(sxx * syy)
+        val r = sxy / sqrt(sxx * syy)
         return (r * r).coerceIn(0.0, 1.0)
     }
 
-    /**
-     * 基于 72 根 1h K 线计算：1h EMA20、前突破顶底转换支撑、波段斐波那契、3日筹码峰/波段压力位
-     */
     private fun analyzeStructure(price: Double, candles1h: List<Candle>, candles15m: List<Candle>): StructureAnalysis {
         val high4h = candles15m.maxOfOrNull { it.high } ?: price * 1.05
         if (candles1h.size < 20) {
@@ -558,10 +667,8 @@ class AltcoinRadarEngine(
             return StructureAnalysis(low4h, "4h低点", high4h, "4h前高", price, 0.0, 0.0, 0.0)
         }
 
-        // 1. 1h EMA20
         val ema20 = calcEma(candles1h.map { it.close }, 20)
 
-        // 2. Recent 24h swing low -> swing high for Fibonacci
         val recent24 = candles1h.takeLast(24)
         val swingHigh = recent24.maxOf { it.high }
         val highIdx = recent24.indexOfLast { it.high == swingHigh }
@@ -572,12 +679,10 @@ class AltcoinRadarEngine(
         val fib500 = if (range > 0.0) swingHigh - range * 0.500 else 0.0
         val fib618 = if (range > 0.0) swingHigh - range * 0.618 else 0.0
 
-        // 3. Prior breakout S/R flip level (max high before the latest 8h surge, below current price)
         val earlier = candles1h.dropLast(6)
         val priorFlipHigh = earlier.filter { it.high < price * 1.008 && it.high > price * 0.88 }
             .maxOfOrNull { it.high } ?: 0.0
 
-        // Pick closest valid support below/near price
         val supportCandidates = mutableListOf<Pair<Double, String>>()
         if (priorFlipHigh > 0.0) supportCandidates.add(priorFlipHigh to "1h突破位")
         if (ema20 in (price * 0.90)..(price * 1.015)) supportCandidates.add(ema20 to "1h EMA20")
@@ -587,12 +692,10 @@ class AltcoinRadarEngine(
         val bestSupport = supportCandidates.minByOrNull { abs(it.first - price) }
             ?: (candles15m.takeLast(6).minOf { it.low } to "15m平台低点")
 
-        // 4. Overhead resistance: Swing Highs + Volume Profile POC above current price
         val overheadSwing = candles1h.filter { it.high > price * 1.02 }
             .map { it.high }
             .minOrNull() ?: 0.0
 
-        // Simple 3-day Volume Profile POC above price
         val minP = candles1h.minOf { it.low }
         val maxP = candles1h.maxOf { it.high }
         var pocAbove = 0.0
@@ -634,83 +737,6 @@ class AltcoinRadarEngine(
         )
     }
 
-    /**
-     * 500档实时盘口深度：按 0.5% 价格桶聚合买单/卖单流动性池，并跨轮次追踪持久性过滤假单
-     */
-    private fun fetchLiquiditySnapshot(symbol: String, price: Double): LiquiditySnapshot? {
-        if (price <= 0.0) return null
-        val url = "https://fapi.binance.com/fapi/v1/depth?symbol=$symbol&limit=500"
-        val req = Request.Builder().url(url).get().build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val root = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
-            val bids = root.getAsJsonArray("bids") ?: return null
-            val asks = root.getAsJsonArray("asks") ?: return null
-
-            val bucketSize = (price * 0.005).coerceAtLeast(1e-9)
-            val bidBuckets = HashMap<Long, Double>()
-            val askBuckets = HashMap<Long, Double>()
-            var nearBidUsd = 0.0
-            var nearAskUsd = 0.0
-
-            for (el in bids) {
-                val arr = el.asJsonArray
-                val p = arr[0].asString.toDoubleOrNull() ?: continue
-                val q = arr[1].asString.toDoubleOrNull() ?: continue
-                val distPct = (price - p) / price * 100.0
-                if (distPct < 0.0 || distPct > 5.0) continue
-                val usd = p * q
-                if (distPct <= 3.5) nearBidUsd += usd
-                val bk = (p / bucketSize).toLong()
-                bidBuckets[bk] = (bidBuckets[bk] ?: 0.0) + usd
-            }
-
-            for (el in asks) {
-                val arr = el.asJsonArray
-                val p = arr[0].asString.toDoubleOrNull() ?: continue
-                val q = arr[1].asString.toDoubleOrNull() ?: continue
-                val distPct = (p - price) / price * 100.0
-                if (distPct < 0.0 || distPct > 5.0) continue
-                val usd = p * q
-                if (distPct <= 3.5) nearAskUsd += usd
-                val bk = (p / bucketSize).toLong()
-                askBuckets[bk] = (askBuckets[bk] ?: 0.0) + usd
-            }
-
-            val topBid = bidBuckets.maxByOrNull { it.value }
-            val topAsk = askBuckets.maxByOrNull { it.value }
-
-            val topBidPrice = if (topBid != null) (topBid.key + 0.5) * bucketSize else 0.0
-            val topBidUsd = topBid?.value ?: 0.0
-            val topAskPrice = if (topAsk != null) (topAsk.key + 0.5) * bucketSize else 0.0
-            val topAskUsd = topAsk?.value ?: 0.0
-
-            val bidPersistKey = "$symbol|BID|${topBid?.key ?: 0}"
-            val askPersistKey = "$symbol|ASK|${topAsk?.key ?: 0}"
-            val bidRounds = (liquidityMemoryMap[bidPersistKey] ?: 0) + 1
-            val askRounds = (liquidityMemoryMap[askPersistKey] ?: 0) + 1
-            liquidityMemoryMap[bidPersistKey] = bidRounds.coerceAtMost(20)
-            liquidityMemoryMap[askPersistKey] = askRounds.coerceAtMost(20)
-
-            val ratio = if (nearAskUsd > 0.0) nearBidUsd / nearAskUsd else 1.0
-            return LiquiditySnapshot(
-                nearBidUsd = nearBidUsd,
-                nearAskUsd = nearAskUsd,
-                bidAskRatio = ratio,
-                topBidWallPrice = topBidPrice,
-                topBidWallUsd = topBidUsd,
-                topBidPersistent = bidRounds >= 2,
-                topAskWallPrice = topAskPrice,
-                topAskWallUsd = topAskUsd,
-                topAskPersistent = askRounds >= 2
-            )
-        }
-    }
-
-    /**
-     * 本地爆仓热力图（Liquidation Clusters）推算：
-     * 基于近 48h 1h 放量建仓锚点 + 主流杠杆(50x/25x/10x) + 资金费率偏斜，推算多空清算磁铁区
-     */
     private fun analyzeLiquidationClusters(
         price: Double,
         candles1h: List<Candle>,
@@ -722,11 +748,10 @@ class AltcoinRadarEngine(
         }
         val recent48 = candles1h.takeLast(48)
         val avgVol = recent48.map { it.quoteVol }.average().coerceAtLeast(1.0)
-        // High-volume position building anchors
         val anchors = recent48.filter { it.quoteVol >= avgVol * 1.35 }
             .ifEmpty { recent48.takeLast(12) }
 
-        val shortLiqLevels = mutableListOf<Pair<Double, Double>>() // price -> weight
+        val shortLiqLevels = mutableListOf<Pair<Double, Double>>()
         val longLiqLevels = mutableListOf<Pair<Double, Double>>()
 
         val shortFundingBoost = if (fundingPct <= -0.01) 1.5 else 1.0
@@ -735,7 +760,6 @@ class AltcoinRadarEngine(
         for (c in anchors) {
             val anchorPrice = (c.high + c.low + c.close * 2.0) / 4.0
             val w = c.quoteVol / avgVol
-            // 50x (~2%), 25x (~4%), 10x (~10%)
             shortLiqLevels.add(anchorPrice * 1.02 to w * 0.9 * shortFundingBoost)
             shortLiqLevels.add(anchorPrice * 1.04 to w * 1.2 * shortFundingBoost)
             shortLiqLevels.add(anchorPrice * 1.10 to w * 0.7 * shortFundingBoost)
@@ -745,18 +769,15 @@ class AltcoinRadarEngine(
             longLiqLevels.add(anchorPrice * 0.90 to w * 0.7 * longFundingBoost)
         }
 
-        // Overhead short liquidation fuel (2% ~ 11% above current price)
         val overheadShorts = shortLiqLevels.filter { it.first in (price * 1.02)..(price * 1.11) }
         val overheadShortWeight = overheadShorts.sumOf { it.second }
         val shortFuelStrong = overheadShortWeight >= 2.6
 
-        // Nearby below long liquidation cluster (0.8% ~ 2.8% below current price -> danger of sweep!)
         val nearbyLongs = longLiqLevels.filter { it.first in (price * 0.972)..(price * 0.992) }
         val nearbyLongWeight = nearbyLongs.sumOf { it.second }
         val nearbyLongLiqDanger = nearbyLongWeight >= 2.2
         val nearbyLongPrice = nearbyLongs.maxByOrNull { it.second }?.first ?: 0.0
 
-        // Check if recent 3 x 15m candles already swept a long liquidation cluster and recovered
         val recent3Low = candles15m.takeLast(3).minOfOrNull { it.low } ?: price
         val sweptLongLiq = longLiqLevels.any { (liqP, w) ->
             w >= 1.1 && recent3Low <= liqP && price > liqP * 1.004
@@ -789,12 +810,12 @@ class AltcoinRadarEngine(
     }
 
     private fun buildLiquiditySummary(depth: LiquiditySnapshot?, takerBuyPct: Double): String {
-        if (depth == null) return "主动买盘 ${takerBuyPct.toInt()}%"
+        if (depth == null) return "买盘强度 ${takerBuyPct.toInt()}%"
         val bidTag = if (depth.topBidWallPrice > 0.0) {
             "买墙 ${FormatUtils.formatNotional(depth.topBidWallUsd)}@${FormatUtils.formatPrice(depth.topBidWallPrice)}"
         } else "买盘 ${FormatUtils.formatNotional(depth.nearBidUsd)}"
         val ratioTxt = String.format(Locale.US, "%.1fx", depth.bidAskRatio)
-        return "$bidTag · 买卖比$ratioTxt · 主动买${takerBuyPct.toInt()}%"
+        return "$bidTag · 买卖比$ratioTxt · 买盘${takerBuyPct.toInt()}%"
     }
 
     private fun calcEma(values: List<Double>, period: Int): Double {
@@ -807,72 +828,173 @@ class AltcoinRadarEngine(
         return ema
     }
 
-    private fun fetchAll24hrTickers(): List<RawTicker24h> {
-        val req = Request.Builder().url("https://fapi.binance.com/fapi/v1/ticker/24hr").get().build()
+    // ==================== Binance Multi-Host Failover ====================
+
+    private fun fetchBinanceBody(pathAndQuery: String): String? {
+        val hosts = buildList {
+            add(activeBinanceHost)
+            for (h in BINANCE_HOSTS) if (h != activeBinanceHost) add(h)
+        }
+        for (host in hosts) {
+            val req = Request.Builder()
+                .url("https://$host$pathAndQuery")
+                .header("User-Agent", "Mozilla/5.0")
+                .get()
+                .build()
+            val body = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) resp.body?.string() else null
+                }
+            }.getOrNull()
+            if (!body.isNullOrBlank()) {
+                activeBinanceHost = host
+                return body
+            }
+        }
+        return null
+    }
+
+    private fun fetchBinanceAll24hrTickers(): List<RawTicker24h> {
+        val raw = fetchBinanceBody("/fapi/v1/ticker/24hr") ?: return emptyList()
+        val arr = JsonParser.parseString(raw).asJsonArray
+        val out = ArrayList<RawTicker24h>(arr.size())
+        for (el in arr) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            val sym = o.get("symbol")?.asString ?: continue
+            val price = o.get("lastPrice")?.asString?.toDoubleOrNull() ?: continue
+            val chg = o.get("priceChangePercent")?.asString?.toDoubleOrNull() ?: 0.0
+            val high = o.get("highPrice")?.asString?.toDoubleOrNull() ?: price
+            val qVol = o.get("quoteVolume")?.asString?.toDoubleOrNull() ?: 0.0
+            out.add(RawTicker24h(sym, "Binance", price, chg, high, qVol))
+        }
+        return out
+    }
+
+    private fun fetchBinanceFundingRates(): Map<String, Double> {
+        val raw = fetchBinanceBody("/fapi/v1/premiumIndex") ?: return emptyMap()
+        val arr = JsonParser.parseString(raw).asJsonArray
+        val map = HashMap<String, Double>(arr.size())
+        for (el in arr) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            val sym = o.get("symbol")?.asString ?: continue
+            val rate = o.get("lastFundingRate")?.asString?.toDoubleOrNull() ?: continue
+            map[sym] = rate * 100.0
+        }
+        return map
+    }
+
+    // ==================== Bybit Linear Full 5-Piece Suite ====================
+
+    private fun fetchBybitAllTickers(): List<RawTicker24h> {
+        val req = Request.Builder()
+            .url("https://api.bybit.com/v5/market/tickers?category=linear")
+            .header("User-Agent", "Mozilla/5.0")
+            .get()
+            .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val arr = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonArray
-            val out = ArrayList<RawTicker24h>(arr.size())
-            for (el in arr) {
+            val list = JsonParser.parseString(resp.body?.string().orEmpty())
+                .asJsonObject.getAsJsonObject("result")?.getAsJsonArray("list") ?: return emptyList()
+            val out = ArrayList<RawTicker24h>(list.size())
+            for (el in list) {
                 if (!el.isJsonObject) continue
                 val o = el.asJsonObject
-                val sym = o.get("symbol")?.asString ?: continue
+                val sym = o.get("symbol")?.asString?.uppercase(Locale.US) ?: continue
+                if (!sym.endsWith("USDT") || sym.contains("-")) continue
                 val price = o.get("lastPrice")?.asString?.toDoubleOrNull() ?: continue
-                val chg = o.get("priceChangePercent")?.asString?.toDoubleOrNull() ?: 0.0
-                val high = o.get("highPrice")?.asString?.toDoubleOrNull() ?: price
-                val qVol = o.get("quoteVolume")?.asString?.toDoubleOrNull() ?: 0.0
-                out.add(RawTicker24h(sym, price, chg, high, qVol))
+                val chg = (o.get("price24hPcnt")?.asString?.toDoubleOrNull() ?: 0.0) * 100.0
+                val high = o.get("highPrice24h")?.asString?.toDoubleOrNull() ?: price
+                val qVol = o.get("turnover24h")?.asString?.toDoubleOrNull() ?: 0.0
+                val fund = (o.get("fundingRate")?.asString?.toDoubleOrNull() ?: 0.0) * 100.0
+                out.add(RawTicker24h(sym, "Bybit", price, chg, high, qVol, fund))
             }
             return out
         }
     }
 
-    private fun fetchAllFundingRates(): Map<String, Double> {
-        val req = Request.Builder().url("https://fapi.binance.com/fapi/v1/premiumIndex").get().build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyMap()
-            val arr = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonArray
-            val map = HashMap<String, Double>(arr.size())
-            for (el in arr) {
-                if (!el.isJsonObject) continue
-                val o = el.asJsonObject
-                val sym = o.get("symbol")?.asString ?: continue
-                val rate = o.get("lastFundingRate")?.asString?.toDoubleOrNull() ?: continue
-                map[sym] = rate * 100.0
-            }
-            return map
+    private fun fetchCandles(exchange: String, symbol: String, interval: String, limit: Int): List<Candle> {
+        return if (exchange == "Bybit") {
+            fetchBybitCandles(symbol, interval, limit)
+        } else {
+            fetchBinanceCandles(symbol, interval, limit)
         }
     }
 
-    private fun fetchCandles(symbol: String, interval: String, limit: Int): List<Candle> {
-        val url = "https://fapi.binance.com/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=$limit"
-        val req = Request.Builder().url(url).get().build()
+    private fun fetchBinanceCandles(symbol: String, interval: String, limit: Int): List<Candle> {
+        val raw = fetchBinanceBody("/fapi/v1/klines?symbol=$symbol&interval=$interval&limit=$limit") ?: return emptyList()
+        val arr = JsonParser.parseString(raw).asJsonArray
+        val out = ArrayList<Candle>(arr.size())
+        for (el in arr) {
+            if (!el.isJsonArray) continue
+            val k = el.asJsonArray
+            if (k.size() < 11) continue
+            val open = k[1].asString.toDoubleOrNull() ?: continue
+            val high = k[2].asString.toDoubleOrNull() ?: continue
+            val low = k[3].asString.toDoubleOrNull() ?: continue
+            val close = k[4].asString.toDoubleOrNull() ?: continue
+            val qVol = k[7].asString.toDoubleOrNull() ?: 0.0
+            val takerBuyQVol = k[10].asString.toDoubleOrNull() ?: (qVol * 0.5)
+            out.add(Candle(open, high, low, close, qVol, takerBuyQVol, hasRealTakerVol = true))
+        }
+        return out
+    }
+
+    private fun fetchBybitCandles(symbol: String, interval: String, limit: Int): List<Candle> {
+        val bybitInterval = when (interval) {
+            "15m" -> "15"
+            "1h" -> "60"
+            else -> "15"
+        }
+        val req = Request.Builder()
+            .url("https://api.bybit.com/v5/market/kline?category=linear&symbol=$symbol&interval=$bybitInterval&limit=$limit")
+            .header("User-Agent", "Mozilla/5.0")
+            .get()
+            .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val arr = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonArray
-            val out = ArrayList<Candle>(arr.size())
-            for (el in arr) {
+            val list = JsonParser.parseString(resp.body?.string().orEmpty())
+                .asJsonObject.getAsJsonObject("result")?.getAsJsonArray("list") ?: return emptyList()
+            val out = ArrayList<Candle>(list.size())
+            for (el in list) {
                 if (!el.isJsonArray) continue
                 val k = el.asJsonArray
-                if (k.size() < 11) continue
+                if (k.size() < 7) continue
                 val open = k[1].asString.toDoubleOrNull() ?: continue
                 val high = k[2].asString.toDoubleOrNull() ?: continue
                 val low = k[3].asString.toDoubleOrNull() ?: continue
                 val close = k[4].asString.toDoubleOrNull() ?: continue
-                val qVol = k[7].asString.toDoubleOrNull() ?: 0.0
-                val takerBuyQVol = k[10].asString.toDoubleOrNull() ?: (qVol * 0.5)
-                out.add(Candle(open, high, low, close, qVol, takerBuyQVol))
+                val turnover = k[6].asString.toDoubleOrNull() ?: 0.0
+                out.add(Candle(open, high, low, close, turnover, turnover * 0.5, hasRealTakerVol = false))
             }
-            return out
+            // Bybit returns newest first -> reverse to chronological order
+            return out.reversed()
         }
     }
 
-    private fun fetch15mOiSeries(symbol: String, limit: Int): List<Double> {
-        val url = "https://fapi.binance.com/futures/data/openInterestHist?symbol=$symbol&period=15m&limit=$limit"
-        val req = Request.Builder().url(url).get().build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            val arr = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonArray
+    private fun fetch15mOiSeries(exchange: String, symbol: String, limit: Int): List<Double> {
+        return if (exchange == "Bybit") {
+            val req = Request.Builder()
+                .url("https://api.bybit.com/v5/market/open-interest?category=linear&symbol=$symbol&intervalTime=15min&limit=$limit")
+                .header("User-Agent", "Mozilla/5.0")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val list = JsonParser.parseString(resp.body?.string().orEmpty())
+                    .asJsonObject.getAsJsonObject("result")?.getAsJsonArray("list") ?: return emptyList()
+                val out = ArrayList<Double>(list.size())
+                for (el in list) {
+                    if (!el.isJsonObject) continue
+                    val v = el.asJsonObject.get("openInterest")?.asString?.toDoubleOrNull() ?: continue
+                    out.add(v)
+                }
+                out.reversed()
+            }
+        } else {
+            val raw = fetchBinanceBody("/futures/data/openInterestHist?symbol=$symbol&period=15m&limit=$limit") ?: return emptyList()
+            val arr = JsonParser.parseString(raw).asJsonArray
             val out = ArrayList<Double>(arr.size())
             for (el in arr) {
                 if (!el.isJsonObject) continue
@@ -882,8 +1004,87 @@ class AltcoinRadarEngine(
                     ?: continue
                 out.add(v)
             }
-            return out
+            out
         }
+    }
+
+    private fun fetchLiquiditySnapshot(exchange: String, symbol: String, price: Double): LiquiditySnapshot? {
+        if (price <= 0.0) return null
+        val (bidsArr, asksArr) = if (exchange == "Bybit") {
+            val req = Request.Builder()
+                .url("https://api.bybit.com/v5/market/orderbook?category=linear&symbol=$symbol&limit=200")
+                .header("User-Agent", "Mozilla/5.0")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val res = JsonParser.parseString(resp.body?.string().orEmpty())
+                    .asJsonObject.getAsJsonObject("result") ?: return null
+                (res.getAsJsonArray("b") ?: return null) to (res.getAsJsonArray("a") ?: return null)
+            }
+        } else {
+            val raw = fetchBinanceBody("/fapi/v1/depth?symbol=$symbol&limit=500") ?: return null
+            val root = JsonParser.parseString(raw).asJsonObject
+            (root.getAsJsonArray("bids") ?: return null) to (root.getAsJsonArray("asks") ?: return null)
+        }
+
+        val bucketSize = (price * 0.005).coerceAtLeast(1e-9)
+        val bidBuckets = HashMap<Long, Double>()
+        val askBuckets = HashMap<Long, Double>()
+        var nearBidUsd = 0.0
+        var nearAskUsd = 0.0
+
+        for (el in bidsArr) {
+            val arr = el.asJsonArray
+            val p = arr[0].asString.toDoubleOrNull() ?: continue
+            val q = arr[1].asString.toDoubleOrNull() ?: continue
+            val distPct = (price - p) / price * 100.0
+            if (distPct < 0.0 || distPct > 5.0) continue
+            val usd = p * q
+            if (distPct <= 3.5) nearBidUsd += usd
+            val bk = (p / bucketSize).toLong()
+            bidBuckets[bk] = (bidBuckets[bk] ?: 0.0) + usd
+        }
+
+        for (el in asksArr) {
+            val arr = el.asJsonArray
+            val p = arr[0].asString.toDoubleOrNull() ?: continue
+            val q = arr[1].asString.toDoubleOrNull() ?: continue
+            val distPct = (p - price) / price * 100.0
+            if (distPct < 0.0 || distPct > 5.0) continue
+            val usd = p * q
+            if (distPct <= 3.5) nearAskUsd += usd
+            val bk = (p / bucketSize).toLong()
+            askBuckets[bk] = (askBuckets[bk] ?: 0.0) + usd
+        }
+
+        val topBid = bidBuckets.maxByOrNull { it.value }
+        val topAsk = askBuckets.maxByOrNull { it.value }
+
+        val topBidPrice = if (topBid != null) (topBid.key + 0.5) * bucketSize else 0.0
+        val topBidUsd = topBid?.value ?: 0.0
+        val topAskPrice = if (topAsk != null) (topAsk.key + 0.5) * bucketSize else 0.0
+        val topAskUsd = topAsk?.value ?: 0.0
+
+        val bidPersistKey = "$symbol|BID|${topBid?.key ?: 0}"
+        val askPersistKey = "$symbol|ASK|${topAsk?.key ?: 0}"
+        val bidRounds = (liquidityMemoryMap[bidPersistKey] ?: 0) + 1
+        val askRounds = (liquidityMemoryMap[askPersistKey] ?: 0) + 1
+        liquidityMemoryMap[bidPersistKey] = bidRounds.coerceAtMost(20)
+        liquidityMemoryMap[askPersistKey] = askRounds.coerceAtMost(20)
+
+        val ratio = if (nearAskUsd > 0.0) nearBidUsd / nearAskUsd else 1.0
+        return LiquiditySnapshot(
+            nearBidUsd = nearBidUsd,
+            nearAskUsd = nearAskUsd,
+            bidAskRatio = ratio,
+            topBidWallPrice = topBidPrice,
+            topBidWallUsd = topBidUsd,
+            topBidPersistent = bidRounds >= 2,
+            topAskWallPrice = topAskPrice,
+            topAskWallUsd = topAskUsd,
+            topAskPersistent = askRounds >= 2
+        )
     }
 
     private fun fmtSigned(v: Double): String {
@@ -892,6 +1093,20 @@ class AltcoinRadarEngine(
     }
 
     companion object {
+        private val BINANCE_HOSTS = listOf(
+            "fapi.binance.com",
+            "fapi1.binance.com",
+            "fapi2.binance.com",
+            "fapi3.binance.com",
+            "fapi4.binance.com"
+        )
+
+        @Volatile
+        private var activeBinanceHost = "fapi.binance.com"
+
+        private val alertCooldownMap = ConcurrentHashMap<String, Long>()
+        private val liquidityMemoryMap = ConcurrentHashMap<String, Int>()
+
         private val EXCLUDED_SYMBOLS = setOf(
             "BTCUSDT", "ETHUSDT", "USDCUSDT", "FDUSDUSDT", "BUSDUSDT",
             "TUSDUSDT", "USDPUSDT", "BTCDOMUSDT", "DEFIUSDT"

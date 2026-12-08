@@ -27,6 +27,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -52,6 +53,7 @@ import com.aoying.monitor.model.AltStrategyType
 import com.aoying.monitor.model.CoinNotifyMode
 import com.aoying.monitor.model.ErrorNotifyMode
 import com.aoying.monitor.model.PriceAlert
+import com.aoying.monitor.model.RadarDataSource
 import com.aoying.monitor.model.RepeatMode
 import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderNotifyMode
@@ -1199,9 +1201,27 @@ class MainActivity : AppCompatActivity() {
     private fun showAltRadarConfigDialog() {
         val cfg = repo.altRadarConfig.value
         val dp = resources.displayMetrics.density
+        val scroll = android.widget.ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (8 * dp).toInt())
+            setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (10 * dp).toInt())
+        }
+        scroll.addView(root)
+
+        fun fmtNum(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else String.format(Locale.US, "%.2f", v).trimEnd('0').trimEnd('.')
+
+        fun addSectionHeader(title: String, colorHex: String) {
+            val tv = TextView(this).apply {
+                text = title
+                setTextColor(Color.parseColor(colorHex))
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (12 * dp).toInt(); bottomMargin = (4 * dp).toInt() }
+            }
+            root.addView(tv)
         }
 
         fun makeSwitchRow(title: String, checked: Boolean): Pair<LinearLayout, MaterialSwitch> {
@@ -1211,12 +1231,12 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (6 * dp).toInt() }
+                ).apply { bottomMargin = (4 * dp).toInt() }
             }
             val tv = TextView(this).apply {
                 text = title
                 setTextColor(Color.parseColor("#E6EDF7"))
-                textSize = 13f
+                textSize = 12.5f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val sw = MaterialSwitch(this).apply { isChecked = checked }
@@ -1225,78 +1245,264 @@ class MainActivity : AppCompatActivity() {
             return row to sw
         }
 
-        val (r1, swEnabled) = makeSwitchRow("开启山寨猎庄实时扫描", cfg.enabled)
-        val (r2, swIgn) = makeSwitchRow("策略①：🚀 主升点火（OI+抗跌突破+流动性）", cfg.enableIgnition)
-        val (r3, swSteady) = makeSwitchRow("策略②：🚜 推土机慢牛（15m稳步爬升前期 R²≥0.85）", cfg.enableSteadyClimb)
-        val (r4, swPush) = makeSwitchRow("高分信号触发通知（震动2次/仅通知在面板选）", cfg.pushAlertEnabled)
-        val (r5, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m 急跌自动静音）", cfg.btcRedLightFilter)
-        root.addView(r1)
-        root.addView(r2)
-        root.addView(r3)
-        root.addView(r4)
-        root.addView(r5)
+        fun makeField(label: String, hintDesc: String, initial: String, signedDecimal: Boolean = true): EditText {
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#CBD5E1"))
+                textSize = 11.5f
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (6 * dp).toInt() }
+            }
+            val tvHint = TextView(this).apply {
+                text = hintDesc
+                setTextColor(Color.parseColor("#7C8EA8"))
+                textSize = 10.5f
+            }
+            val et = EditText(this).apply {
+                setText(initial)
+                inputType = if (signedDecimal) {
+                    android.text.InputType.TYPE_CLASS_NUMBER or
+                        android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or
+                        android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                } else {
+                    android.text.InputType.TYPE_CLASS_NUMBER
+                }
+                setTextColor(Color.WHITE)
+                textSize = 13f
+            }
+            root.addView(tv)
+            root.addView(tvHint)
+            root.addView(et)
+            return et
+        }
 
-        val lblVol = TextView(this).apply {
-            text = "最低24h成交额门槛（百万 USDT，防土狗死币）"
-            setTextColor(Color.parseColor("#8A9BB5"))
+        // 顶部：参数详解说明书按钮
+        val btnGuide = TextView(this).apply {
+            text = "📖 点击查看：主升点火 & 推土机慢牛 参数详解与实战推荐"
+            setBackgroundResource(R.drawable.bg_chip_active)
+            setTextColor(Color.parseColor("#F0B90B"))
+            textSize = 11.5f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (8 * dp).toInt() }
+            setOnClickListener { showAltRadarParamGuideDialog() }
+        }
+        root.addView(btnGuide)
+
+        // 一键套用 3 套实战推荐配置
+        val presetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (6 * dp).toInt() }
+        }
+        fun makePresetChip(label: String, marginStartDp: Int = 0): TextView {
+            return TextView(this).apply {
+                text = label
+                setBackgroundResource(R.drawable.bg_chip)
+                setTextColor(Color.parseColor("#93C5FD"))
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setPadding((6 * dp).toInt(), (6 * dp).toInt(), (6 * dp).toInt(), (6 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (marginStartDp * dp).toInt()
+                }
+            }
+        }
+        val btnPresetEarly = makePresetChip("⚡ 极早潜伏", 0)
+        val btnPresetDefault = makePresetChip("⚖️ 默认均衡", 6)
+        val btnPresetStrict = makePresetChip("🛡️ 严选高胜率", 6)
+        presetRow.addView(btnPresetEarly)
+        presetRow.addView(btnPresetDefault)
+        presetRow.addView(btnPresetStrict)
+        root.addView(presetRow)
+
+        // ==================== 分区 1：数据源与通用参数 ====================
+        addSectionHeader("一、数据源与通用参数", "#F0B90B")
+
+        val lblSrc = TextView(this).apply {
+            text = "行情数据源（推荐双所融合：币安受限时自动切 Bybit）"
+            setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 11.5f
         }
-        val etVol = EditText(this).apply {
-            setText(String.format(Locale.US, "%.0f", cfg.minVolume24hMillion))
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setTextColor(Color.WHITE)
+        val srcOptions = RadarDataSource.values()
+        val spSource = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                srcOptions.map { it.label }
+            )
+            setSelection(srcOptions.indexOf(cfg.dataSource).coerceAtLeast(0))
         }
-        val lblScore = TextView(this).apply {
-            text = "触发报警的最低分数线（60~95，默认 75）"
-            setTextColor(Color.parseColor("#8A9BB5"))
-            textSize = 11.5f
+        root.addView(lblSrc)
+        root.addView(spSource)
+
+        val (r1, swEnabled) = makeSwitchRow("开启山寨猎庄后台实时扫描", cfg.enabled)
+        val (rPush, swPush) = makeSwitchRow("达标信号触发手机通知（震动在面板选）", cfg.pushAlertEnabled)
+        val (rRed, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m≤-1.5% 静音普通主升）", cfg.btcRedLightFilter)
+        root.addView(r1)
+        root.addView(rPush)
+        root.addView(rRed)
+
+        val etPoll = makeField("扫描间隔（秒，15~300）", "后台每隔多少秒扫一次全市场，默认 30 秒", cfg.pollIntervalSec.toString(), false)
+        val etVol = makeField("最低 24h 成交额（百万 USDT）", "过滤死币和流动性差的土狗；默认 5（即 500 万 U）", fmtNum(cfg.minVolume24hMillion), true)
+        val etScore = makeField("报警最低分数线（55~95 分）", "总分达到该线才发通知；越高越精但信号越少，默认 75", cfg.alertScoreThreshold.toString(), false)
+        val etCd = makeField("同币种重复报警冷却（分钟）", "同一币同策略在冷却时间内不重复打扰，默认 30 分钟", cfg.cooldownMinutes.toString(), false)
+
+        // ==================== 分区 2：🚀 主升点火 ====================
+        addSectionHeader("二、🚀 主升点火 检测参数（爆发突破型）", "#F59E0B")
+        val (rIgn, swIgn) = makeSwitchRow("启用 🚀 主升点火策略", cfg.enableIgnition)
+        root.addView(rIgn)
+
+        val etIgnMin24 = makeField("24h 涨幅下限（%）", "允许超跌反转启动，默认 -20%（太高会漏底部启动）", fmtNum(cfg.ignMin24hPct), true)
+        val etIgnMax24 = makeField("24h 涨幅上限（%）", "防止追高已涨飞的山顶币，默认 +25%", fmtNum(cfg.ignMax24hPct), true)
+        val etIgnMin15m = makeField("当前 15m 最小涨幅（%）", "本根 15m 至少涨多少才算点火，默认 0.8%", fmtNum(cfg.ignMin15mPct), true)
+        val etIgnOi = makeField("15m 持仓量 OI 增幅起步线（%）", "15 分钟内合约资金流入门槛，默认 2%（严选可改 5%）", fmtNum(cfg.ignMinOi15mPct), true)
+        val etIgnVol = makeField("15m 放量倍数起步线（倍）", "本根 15m 成交额 ÷ 24h 均量，默认 1.8x（严选改 2.5x）", fmtNum(cfg.ignMinVolRatio), true)
+
+        // ==================== 分区 3：🚜 推土机慢牛 ====================
+        addSectionHeader("三、🚜 推土机慢牛 检测参数（稳步控盘前期）", "#34D399")
+        val (rSteady, swSteady) = makeSwitchRow("启用 🚜 推土机慢牛策略", cfg.enableSteadyClimb)
+        root.addView(rSteady)
+
+        val etSteadyN = makeField("连续检测 15m K线根数（4~12 根）", "6 根=1.5小时，改 4 根(1小时)可更早潜伏", cfg.steadyCandleCount.toString(), false)
+        val etSteadyGreen = makeField("最少收阳根数（≤ 检测根数）", "如 6 根里至少 5 根收阳，确保碎步连阳不乱砸", cfg.steadyMinGreenCount.toString(), false)
+        val etSteadyMinG = makeField("前期累计涨幅下限（%）", "这段时间内至少涨多少才算走出趋势，默认 4%", fmtNum(cfg.steadyMinGainPct), true)
+        val etSteadyMaxG = makeField("前期累计涨幅上限（%）", "锁死前期！超过上限说明已进加速末端不追高，默认 18%", fmtNum(cfg.steadyMaxGainPct), true)
+        val etSteadyR2 = makeField("趋势顺滑度 R² 最低门槛（0.50~0.98）", "越接近 1 越像尺子画的斜坡；默认 0.80，严选 0.88", fmtNum(cfg.steadyMinR2), true)
+        val etSteadyAmp = makeField("最大单根振幅限制（%）", "超过该振幅视为暴力插针而非慢牛，默认 8.5%", fmtNum(cfg.steadyMaxSingleAmpPct), true)
+
+        // 绑定 3 套预设一键填入
+        btnPresetEarly.setOnClickListener {
+            etVol.setText("3"); etScore.setText("70"); etIgnOi.setText("1.5"); etIgnVol.setText("1.5")
+            etSteadyN.setText("4"); etSteadyGreen.setText("4"); etSteadyMinG.setText("3"); etSteadyMaxG.setText("12")
+            etSteadyR2.setText("0.78"); etSteadyAmp.setText("7")
+            Toast.makeText(this, "已填入「⚡ 极早潜伏」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
-        val etScore = EditText(this).apply {
-            setText(cfg.alertScoreThreshold.toString())
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setTextColor(Color.WHITE)
+        btnPresetDefault.setOnClickListener {
+            spSource.setSelection(0)
+            etPoll.setText("30"); etVol.setText("5"); etScore.setText("75"); etCd.setText("30")
+            etIgnMin24.setText("-20"); etIgnMax24.setText("25"); etIgnMin15m.setText("0.8"); etIgnOi.setText("2"); etIgnVol.setText("1.8")
+            etSteadyN.setText("6"); etSteadyGreen.setText("5"); etSteadyMinG.setText("4"); etSteadyMaxG.setText("18")
+            etSteadyR2.setText("0.80"); etSteadyAmp.setText("8.5")
+            Toast.makeText(this, "已恢复「⚖️ 默认均衡」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
-        val lblCd = TextView(this).apply {
-            text = "同币种重复报警冷却时间（分钟，默认 30）"
-            setTextColor(Color.parseColor("#8A9BB5"))
-            textSize = 11.5f
+        btnPresetStrict.setOnClickListener {
+            etVol.setText("10"); etScore.setText("80"); etIgnMin15m.setText("1.2"); etIgnOi.setText("5"); etIgnVol.setText("2.5")
+            etSteadyN.setText("6"); etSteadyGreen.setText("6"); etSteadyMinG.setText("5"); etSteadyMaxG.setText("16")
+            etSteadyR2.setText("0.88"); etSteadyAmp.setText("6.5")
+            Toast.makeText(this, "已填入「🛡️ 严选高胜率」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
-        val etCd = EditText(this).apply {
-            setText(cfg.cooldownMinutes.toString())
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setTextColor(Color.WHITE)
-        }
-        root.addView(lblVol)
-        root.addView(etVol)
-        root.addView(lblScore)
-        root.addView(etScore)
-        root.addView(lblCd)
-        root.addView(etCd)
 
         AlertDialog.Builder(this)
-            .setTitle("⚙️ 山寨猎庄雷达参数")
-            .setView(root)
+            .setTitle("⚙️ 山寨猎庄双所参数")
+            .setView(scroll)
             .setPositiveButton("保存并立即扫描") { _, _ ->
-                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 15.0).coerceIn(1.0, 500.0)
-                val score = (etScore.text.toString().trim().toIntOrNull() ?: 75).coerceIn(60, 95)
+                val selSrc = srcOptions.getOrElse(spSource.selectedItemPosition) { RadarDataSource.DUAL }
+                val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 30).coerceIn(15, 300)
+                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 5.0).coerceIn(0.5, 500.0)
+                val score = (etScore.text.toString().trim().toIntOrNull() ?: 75).coerceIn(55, 95)
                 val cd = (etCd.text.toString().trim().toIntOrNull() ?: 30).coerceIn(1, 720)
+
+                val ignMin24 = (etIgnMin24.text.toString().trim().toDoubleOrNull() ?: -20.0).coerceIn(-80.0, 50.0)
+                val ignMax24 = (etIgnMax24.text.toString().trim().toDoubleOrNull() ?: 25.0).coerceIn(1.0, 200.0)
+                val ignMin15m = (etIgnMin15m.text.toString().trim().toDoubleOrNull() ?: 0.8).coerceIn(0.1, 30.0)
+                val ignOi = (etIgnOi.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 50.0)
+                val ignVol = (etIgnVol.text.toString().trim().toDoubleOrNull() ?: 1.8).coerceIn(1.0, 20.0)
+
+                val stN = (etSteadyN.text.toString().trim().toIntOrNull() ?: 6).coerceIn(4, 12)
+                val stGreen = (etSteadyGreen.text.toString().trim().toIntOrNull() ?: 5).coerceIn(3, stN)
+                val stMinG = (etSteadyMinG.text.toString().trim().toDoubleOrNull() ?: 4.0).coerceIn(1.0, 50.0)
+                val stMaxG = (etSteadyMaxG.text.toString().trim().toDoubleOrNull() ?: 18.0).coerceIn(3.0, 100.0)
+                val stR2 = (etSteadyR2.text.toString().trim().toDoubleOrNull() ?: 0.80).coerceIn(0.50, 0.98)
+                val stAmp = (etSteadyAmp.text.toString().trim().toDoubleOrNull() ?: 8.5).coerceIn(2.0, 30.0)
+
                 repo.updateAltRadarConfig {
                     it.copy(
                         enabled = swEnabled.isChecked,
+                        dataSource = selSrc,
+                        pollIntervalSec = poll,
+                        minVolume24hMillion = vol,
+                        alertScoreThreshold = score,
+                        cooldownMinutes = cd,
                         enableIgnition = swIgn.isChecked,
                         enableSteadyClimb = swSteady.isChecked,
                         enablePullback = false,
                         pushAlertEnabled = swPush.isChecked,
                         btcRedLightFilter = swRed.isChecked,
-                        minVolume24hMillion = vol,
-                        alertScoreThreshold = score,
-                        cooldownMinutes = cd
+                        ignMin24hPct = ignMin24,
+                        ignMax24hPct = ignMax24,
+                        ignMin15mPct = ignMin15m,
+                        ignMinOi15mPct = ignOi,
+                        ignMinVolRatio = ignVol,
+                        steadyCandleCount = stN,
+                        steadyMinGreenCount = stGreen,
+                        steadyMinGainPct = stMinG,
+                        steadyMaxGainPct = stMaxG,
+                        steadyMinR2 = stR2,
+                        steadyMaxSingleAmpPct = stAmp
                     )
                 }
                 MonitorForegroundService.scanAltRadarNow(this)
-                Toast.makeText(this, "参数已保存，正在按新阈值扫描...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "参数已保存，正在按新配置双所扫描...", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showAltRadarParamGuideDialog() {
+        val guideText = """
+            【一、数据源与通用参数详解】
+            • 数据源模式：推荐「双所融合」。双所共有的币优先取 Binance（盘口最深 + 真实主动买盘），Bybit 独有的 150+ 新山寨走 Bybit；当梯子节点被币安 451 限制时会自动无缝切 Bybit，永不断线。
+            • 最低 24h 成交额：过滤无人交易的死币和假盘口。默认 500 万 U；想抓更小盘妖币可改 200~300 万 U，想只做大流动性主流山寨改 1000~2000 万 U。
+            • 报警最低分数线：满分 100 分。70 分出信号多、75 分最均衡、80+ 分只报极强控盘币。
+            • 大盘红灯保护：当 BTC 15m 急跌 ≤ -1.5% 时自动静音普通主升信号（除非该币强于 BTC +3% 以上），防大盘带崩。
+
+            【二、🚀 主升点火 参数详解（爆发突破型）】
+            专抓「大资金突然进场、持仓量 OI 激增、放量突破」的第一波爆发：
+            • 24h 涨幅下限 ~ 上限（默认 -20% ~ +25%）：下限设 -20% 是为了不错过「昨天超跌、今天底部放量反转」的币；上限设 +25% 防止追在暴涨山顶。
+            • 15m 最小涨幅（默认 0.8%）：本根 15m 必须实打实涨起来才评估，滤掉横盘噪音。
+            • 15m OI 增幅起步线（默认 2%）：OI 是合约真金白银开仓量。OI 暴增说明主力真建仓，而非散户现货对倒。
+            • 15m 量比起步线（默认 1.8x）：本根 15m 成交额对比 24h 平均 15m 成交额的倍数；连续 2 根放量会额外加分，长上影墓碑针会重扣 15 分。
+
+            【三、🚜 推土机慢牛 参数详解（稳步控盘前期）】
+            专抓「前期横盘死鱼 → 每 15 分钟碎步连阳抬高 → 还没加速冲顶」的黄金上车期：
+            • 检测 15m K线根数（默认 6 根 = 1.5 小时）：根数越少（如 4 根 = 1 小时）发现越早但易混入小反弹；根数越多（如 8 根 = 2 小时）形态越稳。
+            • 最少收阳根数（默认 5 根）：允许 6 根里最多夹 1 根小十字/小回调，杜绝大起大落的震荡币。
+            • 前期累计涨幅区间（默认 4% ~ 18%）：最核心防追高阀！刚涨 4%~18% 还在山脚/半坡，超过 18% 说明已进入加速派发尾声直接过滤。
+            • 趋势顺滑度 R²（默认 0.80）：统计学线性拟合度（0~1）。乱震荡的币只有 0.3~0.5，庄家控盘推土机通常 ≥ 0.85~0.95；数值越高形态越像尺子画的直线斜坡。
+            • 最大单根振幅（默认 8.5%）：踢掉单根暴力插针币（那种归「⚡ 极速爆拉」抓）。
+
+            【四、3 套实战推荐配置】
+            1. ⚡ 极早潜伏（抓最早起坡，需结合 K 线人工确认）：
+               成交额 300万U | 报警线 70分 | 点火 OI≥1.5% / 量比≥1.5x | 推土机 4根4阳 / 涨幅 3~12% / R²≥0.78
+            2. ⚖️ 默认均衡（日常推荐，胜率与频率兼顾）：
+               成交额 500万U | 报警线 75分 | 点火 OI≥2% / 量比≥1.8x | 推土机 6根5阳 / 涨幅 4~18% / R²≥0.80
+            3. 🛡️ 严选高胜率（只做最强控盘大肉，极少杂音）：
+               成交额 1000万U | 报警线 80分 | 点火 OI≥5% / 量比≥2.5x | 推土机 6根6阳 / 涨幅 5~16% / R²≥0.88
+        """.trimIndent()
+
+        val dp = resources.displayMetrics.density
+        val sv = android.widget.ScrollView(this)
+        val tv = TextView(this).apply {
+            text = guideText
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 12f
+            setLineSpacing(4f * dp, 1.0f)
+            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (12 * dp).toInt())
+        }
+        sv.addView(tv)
+        AlertDialog.Builder(this)
+            .setTitle("📖 猎庄参数详解与实战推荐")
+            .setView(sv)
+            .setPositiveButton("知道了", null)
             .show()
     }
 
@@ -2432,11 +2638,12 @@ class MainActivity : AppCompatActivity() {
                         }
                         val cfg = repo.altRadarConfig.value
                         val timeTxt = if (st.lastScanAt > 0L) "更新 ${FormatUtils.formatTimeShort(st.lastScanAt)}" else "等待首次扫描"
+                        val srcPrefix = if (st.sourceLabel.isNotBlank()) "${st.sourceLabel} · " else ""
                         binding.tvRadarScanMeta.text = when {
                             !cfg.enabled -> "已关闭自动检测 · 点右上开关一键恢复"
-                            st.scanning -> "正在全市场两阶段扫描（K线 + OI）..."
+                            st.scanning -> "正在双所深度扫描（K线 + 深度 + OI）..."
                             st.errorMsg.isNotBlank() -> "扫描异常：${st.errorMsg}"
-                            else -> "已筛 ${st.scannedCount} 活跃币 · 报警≥${cfg.alertScoreThreshold}分 · $timeTxt"
+                            else -> "${srcPrefix}筛${st.scannedCount}币 · ≥${cfg.alertScoreThreshold}分 · $timeTxt"
                         }
                     }
                 }

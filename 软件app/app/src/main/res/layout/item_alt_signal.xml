@@ -36,6 +36,19 @@
             android:textSize="15sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/tvAltExchange"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="5dp"
+            android:background="@drawable/bg_chip"
+            android:paddingHorizontal="5dp"
+            android:paddingVertical="1.5dp"
+            android:text="Binance"
+            android:textColor="#93C5FD"
+            android:textSize="9.5sp"
+            android:textStyle="bold" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"

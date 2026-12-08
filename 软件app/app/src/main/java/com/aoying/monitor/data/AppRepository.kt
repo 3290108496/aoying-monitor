@@ -17,6 +17,7 @@ import com.aoying.monitor.model.LocalMessage
 import com.aoying.monitor.model.MonitorRuntimeStatus
 import com.aoying.monitor.model.NotifyMode
 import com.aoying.monitor.model.PriceAlert
+import com.aoying.monitor.model.RadarDataSource
 import com.aoying.monitor.model.TickerSnapshot
 import com.aoying.monitor.model.TraderConfig
 import com.aoying.monitor.model.TraderNotifyMode
@@ -543,7 +544,11 @@ class AppRepository private constructor(context: Context) {
         return runCatching {
             val parsed = gson.fromJson(raw, AltRadarConfig::class.java) ?: AltRadarConfig()
             val legacyVib = if (raw.contains("vibrateEnabled")) parsed.vibrateEnabled else true
+            val hasV155 = raw.contains("ignMin24hPct")
             parsed.copy(
+                dataSource = if (raw.contains("dataSource") && parsed.dataSource != null) parsed.dataSource else RadarDataSource.DUAL,
+                pollIntervalSec = if (raw.contains("pollIntervalSec")) parsed.pollIntervalSec.coerceIn(15, 300) else 30,
+                minVolume24hMillion = if (hasV155) parsed.minVolume24hMillion.coerceIn(0.5, 500.0) else 5.0,
                 enableSteadyClimb = if (raw.contains("enableSteadyClimb")) parsed.enableSteadyClimb else true,
                 enablePullback = false,
                 vibrateEnabled = legacyVib,
@@ -551,7 +556,18 @@ class AppRepository private constructor(context: Context) {
                 steadyClimbVibrateEnabled = if (raw.contains("steadyClimbVibrateEnabled")) parsed.steadyClimbVibrateEnabled else legacyVib,
                 pullbackVibrateEnabled = if (raw.contains("pullbackVibrateEnabled")) parsed.pullbackVibrateEnabled else legacyVib,
                 cooldownMinutes = if (parsed.cooldownMinutes <= 0) 30 else parsed.cooldownMinutes,
-                btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true
+                btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true,
+                ignMin24hPct = if (hasV155) parsed.ignMin24hPct.coerceIn(-80.0, 50.0) else -20.0,
+                ignMax24hPct = if (hasV155) parsed.ignMax24hPct.coerceIn(1.0, 200.0) else 25.0,
+                ignMin15mPct = if (hasV155) parsed.ignMin15mPct.coerceIn(0.1, 30.0) else 0.8,
+                ignMinOi15mPct = if (hasV155) parsed.ignMinOi15mPct.coerceIn(0.5, 50.0) else 2.0,
+                ignMinVolRatio = if (hasV155) parsed.ignMinVolRatio.coerceIn(1.0, 20.0) else 1.8,
+                steadyCandleCount = if (hasV155) parsed.steadyCandleCount.coerceIn(4, 12) else 6,
+                steadyMinGreenCount = if (hasV155) parsed.steadyMinGreenCount.coerceIn(3, 12) else 5,
+                steadyMinGainPct = if (hasV155) parsed.steadyMinGainPct.coerceIn(1.0, 50.0) else 4.0,
+                steadyMaxGainPct = if (hasV155) parsed.steadyMaxGainPct.coerceIn(3.0, 100.0) else 18.0,
+                steadyMinR2 = if (hasV155) parsed.steadyMinR2.coerceIn(0.50, 0.98) else 0.80,
+                steadyMaxSingleAmpPct = if (hasV155) parsed.steadyMaxSingleAmpPct.coerceIn(2.0, 30.0) else 8.5
             )
         }.getOrDefault(AltRadarConfig())
     }

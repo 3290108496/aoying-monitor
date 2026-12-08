@@ -409,6 +409,10 @@ class AltSignalAdapter(
             )
         )
         b.tvAltSymbol.text = item.symbol
+        b.tvAltExchange.text = item.exchange.ifBlank { "Binance" }
+        b.tvAltExchange.setTextColor(
+            Color.parseColor(if (item.exchange == "Bybit") "#FDBA74" else "#93C5FD")
+        )
         b.tvAltScore.text = "${item.score} 分"
         b.tvAltScore.setTextColor(
             Color.parseColor(if (item.score >= 75) "#0ECB81" else "#F0B90B")

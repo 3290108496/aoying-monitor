@@ -142,7 +142,7 @@ class MonitorForegroundService : Service() {
                         }
                         // 3. Doze-piercing check for Altcoin Long Radar
                         val radarCfg = repo.altRadarConfig.value
-                        if (radarCfg.enabled && now - repo.altRadarStatus.value.lastScanAt >= 28_000L) {
+                        if (radarCfg.enabled && now - repo.altRadarStatus.value.lastScanAt >= radarCfg.pollIntervalSec.coerceIn(15, 300) * 900L) {
                             launch { altRadarEngine.scanOnce(manualTrigger = false) }
                         }
                         // 4. Poll all enabled copy-traders if enabled
@@ -239,10 +239,13 @@ class MonitorForegroundService : Service() {
             altRadarLoopJob = serviceScope.launch {
                 delay(4_000L)
                 while (isActive) {
-                    if (repo.settings.value.monitoringEnabled && repo.altRadarConfig.value.enabled) {
+                    val cfg = repo.altRadarConfig.value
+                    if (repo.settings.value.monitoringEnabled && cfg.enabled) {
                         altRadarEngine.scanOnce(manualTrigger = false)
+                        delay(cfg.pollIntervalSec.coerceIn(15, 300) * 1000L)
+                    } else {
+                        delay(5_000L)
                     }
-                    delay(30_000L)
                 }
             }
         }

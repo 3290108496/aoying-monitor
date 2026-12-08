@@ -214,9 +214,17 @@ enum class AltStrategyType(val label: String, val shortLabel: String) {
     PULLBACK("🧲 回踩接多", "回踩接多")
 }
 
+enum class RadarDataSource(val label: String) {
+    DUAL("双所融合 (Binance + Bybit)"),
+    BINANCE_ONLY("仅 Binance"),
+    BYBIT_ONLY("仅 Bybit")
+}
+
 data class AltRadarConfig(
     val enabled: Boolean = true,
-    val minVolume24hMillion: Double = 15.0,
+    val dataSource: RadarDataSource = RadarDataSource.DUAL,
+    val pollIntervalSec: Int = 30,
+    val minVolume24hMillion: Double = 5.0,
     val alertScoreThreshold: Int = 75,
     val enableIgnition: Boolean = true,
     val enableSteadyClimb: Boolean = true,
@@ -227,11 +235,25 @@ data class AltRadarConfig(
     val steadyClimbVibrateEnabled: Boolean = true,
     val pullbackVibrateEnabled: Boolean = true,
     val cooldownMinutes: Int = 30,
-    val btcRedLightFilter: Boolean = true
+    val btcRedLightFilter: Boolean = true,
+    // 主升点火专属自定义参数
+    val ignMin24hPct: Double = -20.0,
+    val ignMax24hPct: Double = 25.0,
+    val ignMin15mPct: Double = 0.8,
+    val ignMinOi15mPct: Double = 2.0,
+    val ignMinVolRatio: Double = 1.8,
+    // 推土机慢牛专属自定义参数
+    val steadyCandleCount: Int = 6,
+    val steadyMinGreenCount: Int = 5,
+    val steadyMinGainPct: Double = 4.0,
+    val steadyMaxGainPct: Double = 18.0,
+    val steadyMinR2: Double = 0.80,
+    val steadyMaxSingleAmpPct: Double = 8.5
 )
 
 data class AltRadarSignal(
     val symbol: String,
+    val exchange: String = "Binance",
     val strategy: AltStrategyType,
     val score: Int,
     val price: Double,
@@ -273,6 +295,7 @@ data class AltSignalReview(
 }
 
 data class AltRadarStatus(
+    val sourceLabel: String = "",
     val btc15mPct: Double = 0.0,
     val btcRedLight: Boolean = false,
     val lastScanAt: Long = 0L,
