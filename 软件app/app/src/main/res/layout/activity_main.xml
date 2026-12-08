@@ -446,77 +446,116 @@
                     android:orientation="vertical"
                     android:padding="10dp">
 
+                    <!-- Always-visible Compact Row: 状态摘要 + 一键折叠/展开 + 右侧常驻扫描 -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/tvRadarBtcLight"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="🟢 大盘正常 · BTC 15m +0.00%"
-                                android:textColor="@color/accent_green"
-                                android:textSize="12.5sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvRadarScanMeta"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="实时猎庄漏斗扫描 · 报警线 ≥75分"
-                                android:textColor="@color/text_secondary"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchAltRadarEnabled"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:checked="true" />
-                    </LinearLayout>
-
-                    <!-- Compact Bar: 策略管理折叠开关 + 立即扫描 -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/btnToggleStrategyDrawer"
+                            android:id="@+id/tvRadarCompactStatus"
                             android:layout_width="0dp"
-                            android:layout_height="28dp"
+                            android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:text="🟢 猎庄开 · BTC +0.00% · 5/5"
+                            android:textColor="@color/accent_green"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnToggleRadarPanel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_chip"
+                            android:gravity="center"
+                            android:paddingHorizontal="8dp"
+                            android:text="展开 ▾"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnRadarScanNow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_btn_amber"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:text="🔄 扫描"
+                            android:textColor="#111827"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <!-- Collapsible Radar Control Body (Hidden by Default) -->
+                    <LinearLayout
+                        android:id="@+id/radarControlBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginBottom="6dp"
+                            android:background="#263348" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tvRadarBtcLight"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🟢 大盘正常 · BTC 15m +0.00%"
+                                    android:textColor="@color/accent_green"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/tvRadarScanMeta"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="实时猎庄漏斗扫描 · 报警线 ≥75分"
+                                    android:textColor="@color/text_secondary"
+                                    android:textSize="10.5sp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchAltRadarEnabled"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/btnToggleStrategyDrawer"
+                            android:layout_width="match_parent"
+                            android:layout_height="28dp"
+                            android:layout_marginTop="6dp"
                             android:background="@drawable/bg_chip"
                             android:gravity="center"
                             android:text="🎛️ 策略管理 (已启 5/5) ▾"
                             android:textColor="@color/accent_amber"
                             android:textSize="11sp"
                             android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnRadarScanNow"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_btn_amber"
-                            android:gravity="center"
-                            android:paddingHorizontal="12dp"
-                            android:text="🔄 扫描"
-                            android:textColor="#111827"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
 
                     <!-- Collapsible Modular Strategy Drawer (Hidden by Default) -->
                     <LinearLayout
@@ -742,96 +781,106 @@
                                 android:textSize="10.5sp" />
                         </LinearLayout>
                     </LinearLayout>
+                    </LinearLayout>
                 </LinearLayout>
 
-                <!-- Radar Category Chips (Horizontal Scrollable) -->
-                <HorizontalScrollView
+                <!-- Radar Category Bar: Left Scrollable Filters + Right Pinned 📊 胜率复盘 (Directly Below 🔄 扫描) -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:scrollbars="none">
+                    android:layout_marginTop="7dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:paddingBottom="7dp">
 
-                    <LinearLayout
-                        android:layout_width="wrap_content"
+                    <HorizontalScrollView
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="12dp"
-                        android:paddingBottom="8dp">
+                        android:layout_weight="1"
+                        android:scrollbars="none">
 
-                        <TextView
-                            android:id="@+id/btnRadarFilterAll"
+                        <LinearLayout
                             android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:background="@drawable/bg_chip_active"
-                            android:gravity="center"
-                            android:paddingHorizontal="10dp"
-                            android:text="全部"
-                            android:textColor="@color/accent_amber"
-                            android:textSize="11sp" />
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
 
-                        <TextView
-                            android:id="@+id/btnRadarFilterIgnition"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="🚀 点火"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
+                            <TextView
+                                android:id="@+id/btnRadarFilterAll"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:background="@drawable/bg_chip_active"
+                                android:gravity="center"
+                                android:paddingHorizontal="9dp"
+                                android:text="全部"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="11sp" />
 
-                        <TextView
-                            android:id="@+id/btnRadarFilterSteady"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="🚜 推土机"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
+                            <TextView
+                                android:id="@+id/btnRadarFilterIgnition"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="8dp"
+                                android:text="🚀 点火"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
 
-                        <TextView
-                            android:id="@+id/btnRadarFilterGreen"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="🕯️ 连续阳线"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
+                            <TextView
+                                android:id="@+id/btnRadarFilterSteady"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="8dp"
+                                android:text="🚜 推土"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
 
-                        <TextView
-                            android:id="@+id/btnRadarFilterAccum"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="🤫 横盘吸筹"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
+                            <TextView
+                                android:id="@+id/btnRadarFilterGreen"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="8dp"
+                                android:text="🕯️ 连阳"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
 
-                        <TextView
-                            android:id="@+id/btnRadarFilterReview"
-                            android:layout_width="wrap_content"
-                            android:layout_height="28dp"
-                            android:layout_marginStart="6dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="📊 胜率复盘"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-                </HorizontalScrollView>
+                            <TextView
+                                android:id="@+id/btnRadarFilterAccum"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginStart="5dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="8dp"
+                                android:text="🤫 吸筹"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
 
-                <!-- Review Summary Strip (24h Per-Type Win Rate + Global Expand/Collapse + Clear) -->
+                    <TextView
+                        android:id="@+id/btnRadarFilterReview"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="📊 胜率复盘"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Collapsible Review Summary Strip (Same Toggle Button for Expand/Collapse) -->
                 <LinearLayout
                     android:id="@+id/radarReviewHeader"
                     android:layout_width="match_parent"
@@ -840,72 +889,92 @@
                     android:layout_marginBottom="8dp"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
-                    android:padding="10dp"
+                    android:padding="9dp"
                     android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/tvRadarReviewSummary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="今日(08:00起) 0 币 · 胜率 --"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvRadarReviewByType"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="各类型 24h 胜率：暂无数据"
-                        android:textColor="#93C5FD"
-                        android:textSize="10.5sp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="7dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <TextView
-                            android:id="@+id/btnReviewExpandAll"
-                            android:layout_width="wrap_content"
-                            android:layout_height="25dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="📂 展开全部"
-                            android:textColor="@color/accent_amber"
-                            android:textSize="10.5sp" />
+                            android:id="@+id/tvRadarReviewSummary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:text="今日(08:00起) 0币 · 胜率 --"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
 
                         <TextView
-                            android:id="@+id/btnReviewCollapseAll"
+                            android:id="@+id/btnToggleReviewHeader"
                             android:layout_width="wrap_content"
-                            android:layout_height="25dp"
+                            android:layout_height="24dp"
                             android:layout_marginStart="6dp"
                             android:background="@drawable/bg_chip"
                             android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="📁 收起全部"
-                            android:textColor="#CBD5E1"
-                            android:textSize="10.5sp" />
+                            android:paddingHorizontal="8dp"
+                            android:text="展开 ▾"
+                            android:textColor="@color/accent_amber"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
+                    <LinearLayout
+                        android:id="@+id/radarReviewHeaderBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
                         <TextView
-                            android:id="@+id/btnClearRadarReviews"
-                            android:layout_width="wrap_content"
-                            android:layout_height="25dp"
-                            android:background="@drawable/bg_chip"
-                            android:gravity="center"
-                            android:paddingHorizontal="9dp"
-                            android:text="清空全部"
-                            android:textColor="#FCA5A5"
+                            android:id="@+id/tvRadarReviewByType"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="各类型 24h 胜率：暂无数据"
+                            android:textColor="#93C5FD"
                             android:textSize="10.5sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="7dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnReviewToggleAll"
+                                android:layout_width="wrap_content"
+                                android:layout_height="25dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="9dp"
+                                android:text="📂 展开全部卡片"
+                                android:textColor="@color/accent_amber"
+                                android:textSize="10.5sp"
+                                android:textStyle="bold" />
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="1dp"
+                                android:layout_weight="1" />
+
+                            <TextView
+                                android:id="@+id/btnClearRadarReviews"
+                                android:layout_width="wrap_content"
+                                android:layout_height="25dp"
+                                android:background="@drawable/bg_chip"
+                                android:gravity="center"
+                                android:paddingHorizontal="9dp"
+                                android:text="清空全部"
+                                android:textColor="#FCA5A5"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
 

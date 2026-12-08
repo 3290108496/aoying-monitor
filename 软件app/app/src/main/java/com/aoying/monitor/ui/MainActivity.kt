@@ -91,7 +91,10 @@ class MainActivity : AppCompatActivity() {
     private var activeTabId = R.id.nav_chart
     private var syncingRadarSwitch = false
     private var syncingSurgeSwitch = false
+    private var radarControlExpanded = false
     private var strategyDrawerExpanded = false
+    private var reviewHeaderExpanded = false
+    private var reviewCardsAllExpanded = false
 
     // Floating window state on 看盘 / 老大 tab
     private var immersiveNavHidden = false
@@ -1052,6 +1055,11 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "⏸ 已关闭山寨猎庄检测", Toast.LENGTH_SHORT).show()
             }
         }
+        binding.btnToggleRadarPanel.setOnClickListener {
+            radarControlExpanded = !radarControlExpanded
+            binding.radarControlBody.visibility = if (radarControlExpanded) View.VISIBLE else View.GONE
+            binding.btnToggleRadarPanel.text = if (radarControlExpanded) "收起 ▴" else "展开 ▾"
+        }
         binding.btnToggleStrategyDrawer.setOnClickListener {
             strategyDrawerExpanded = !strategyDrawerExpanded
             binding.radarStrategyDrawer.visibility = if (strategyDrawerExpanded) View.VISIBLE else View.GONE
@@ -1161,8 +1169,21 @@ class MainActivity : AppCompatActivity() {
         binding.btnRadarFilterAccum.setOnClickListener { setRadarFilter("accum") }
         binding.btnRadarFilterReview.setOnClickListener { setRadarFilter("review") }
 
-        binding.btnReviewExpandAll.setOnClickListener { altReviewAdapter.expandAll() }
-        binding.btnReviewCollapseAll.setOnClickListener { altReviewAdapter.collapseAll() }
+        binding.btnToggleReviewHeader.setOnClickListener {
+            reviewHeaderExpanded = !reviewHeaderExpanded
+            binding.radarReviewHeaderBody.visibility = if (reviewHeaderExpanded) View.VISIBLE else View.GONE
+            binding.btnToggleReviewHeader.text = if (reviewHeaderExpanded) "收起 ▴" else "展开 ▾"
+        }
+        binding.btnReviewToggleAll.setOnClickListener {
+            reviewCardsAllExpanded = !reviewCardsAllExpanded
+            if (reviewCardsAllExpanded) {
+                altReviewAdapter.expandAll()
+                binding.btnReviewToggleAll.text = "📁 收起全部卡片"
+            } else {
+                altReviewAdapter.collapseAll()
+                binding.btnReviewToggleAll.text = "📂 展开全部卡片"
+            }
+        }
 
         binding.btnRadarScanNow.setOnClickListener {
             binding.btnRadarScanNow.isEnabled = false
@@ -1308,6 +1329,21 @@ class MainActivity : AppCompatActivity() {
         ).count { it }
         val arrow = if (strategyDrawerExpanded) "▴" else "▾"
         binding.btnToggleStrategyDrawer.text = "🎛️ 策略管理 (已启 $enabledCnt/5) $arrow"
+
+        val st = repo.altRadarStatus.value
+        val btcSign = if (st.btc15mPct >= 0.0) "+" else ""
+        val dot = if (!cfg.enabled) "⏸" else if (st.btcRedLight) "🔴" else "🟢"
+        val stateTxt = if (!cfg.enabled) "猎庄已关" else "猎庄开"
+        binding.tvRadarCompactStatus.text = "$dot $stateTxt · BTC ${btcSign}${String.format(Locale.US, "%.2f", st.btc15mPct)}% · ${enabledCnt}/5"
+        binding.tvRadarCompactStatus.setTextColor(
+            Color.parseColor(
+                when {
+                    !cfg.enabled -> "#8A9BB5"
+                    st.btcRedLight -> "#F6465D"
+                    else -> "#0ECB81"
+                }
+            )
+        )
 
         fun styleToggle(btn: TextView, label: String, on: Boolean, activeHex: String) {
             btn.text = if (on) "$label 开" else "$label 关"
@@ -2824,6 +2860,7 @@ class MainActivity : AppCompatActivity() {
                             binding.tvRadarBtcLight.setTextColor(Color.parseColor("#0ECB81"))
                         }
                         val cfg = repo.altRadarConfig.value
+                        syncStrategyDrawerUi(cfg, repo.altSurgeConfig.value)
                         val timeTxt = if (st.lastScanAt > 0L) "更新 ${FormatUtils.formatTimeShort(st.lastScanAt)}" else "等待首次扫描"
                         val srcPrefix = if (st.sourceLabel.isNotBlank()) "${st.sourceLabel} · " else ""
                         binding.tvRadarScanMeta.text = when {

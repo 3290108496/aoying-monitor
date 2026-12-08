@@ -2,6 +2,10 @@ package com.aoying.monitor.ui
 
 import android.graphics.Color
 import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -662,11 +666,30 @@ class AltReviewAdapter(
         val curPct = row.curGainPct
         val maxSign = if (maxPct >= 0.0) "+" else ""
         val curSign = if (curPct >= 0.0) "+" else ""
-        b.tvGrpSummaryLine.text =
-            "首推 ${FormatUtils.formatPrice(row.firstEntryPrice)} → 最高 ${FormatUtils.formatPrice(row.maxHighPrice)} ($maxSign${String.format(java.util.Locale.US, "%.2f", maxPct)}%) | 当前 $curSign${String.format(java.util.Locale.US, "%.2f", curPct)}%"
-        b.tvGrpSummaryLine.setTextColor(
-            Color.parseColor(if (maxPct >= 2.0) "#E2E8F0" else "#CBD5E1")
-        )
+        val ssb = SpannableStringBuilder()
+        fun appendSpan(txt: String, colorHex: String, bold: Boolean = false) {
+            val start = ssb.length
+            ssb.append(txt)
+            ssb.setSpan(ForegroundColorSpan(Color.parseColor(colorHex)), start, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (bold) {
+                ssb.setSpan(StyleSpan(Typeface.BOLD), start, ssb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        appendSpan("首推 ${FormatUtils.formatPrice(row.firstEntryPrice)} → 最高 ${FormatUtils.formatPrice(row.maxHighPrice)} ", "#CBD5E1")
+        val maxColor = when {
+            maxPct >= 2.0 -> "#F0B90B"
+            maxPct > 0.0 -> "#34D399"
+            else -> "#94A3B8"
+        }
+        appendSpan("($maxSign${String.format(java.util.Locale.US, "%.2f", maxPct)}%)", maxColor, bold = maxPct >= 2.0)
+        appendSpan("  |  当前 ", "#94A3B8")
+        val curColor = when {
+            curPct > 0.001 -> "#0ECB81"
+            curPct < -0.001 -> "#F6465D"
+            else -> "#94A3B8"
+        }
+        appendSpan("$curSign${String.format(java.util.Locale.US, "%.2f", curPct)}%", curColor, bold = true)
+        b.tvGrpSummaryLine.text = ssb
 
         val isExpanded = expandedCoinGroups.contains(row.groupKey)
         b.tvGrpExpandArrow.text = if (isExpanded) "▴" else "▾"
@@ -707,13 +730,28 @@ class AltReviewAdapter(
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.parseColor(stratColor))
                 }
-                // Line 2: 独立最高盈利率 | 当前盈利率
+                // Line 2: 独立最高盈利率 | 当前盈利率（分段绿/红/金高亮）
                 val l2 = TextView(ctx).apply {
                     val ms = if (pMax >= 0) "+" else ""
                     val cs = if (pCur >= 0) "+" else ""
-                    text = "   最高 $ms${String.format(java.util.Locale.US, "%.2f", pMax)}%  |  现盈亏 $cs${String.format(java.util.Locale.US, "%.2f", pCur)}%"
+                    val sb = SpannableStringBuilder()
+                    fun addSeg(t: String, hex: String, bold: Boolean = false) {
+                        val s = sb.length
+                        sb.append(t)
+                        sb.setSpan(ForegroundColorSpan(Color.parseColor(hex)), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        if (bold) sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    addSeg("   最高 ", "#94A3B8")
+                    addSeg("$ms${String.format(java.util.Locale.US, "%.2f", pMax)}%", if (pMax >= 2.0) "#F0B90B" else if (pMax > 0.0) "#34D399" else "#94A3B8", pMax >= 2.0)
+                    addSeg("  |  现盈亏 ", "#94A3B8")
+                    val pCurHex = when {
+                        pCur > 0.001 -> "#0ECB81"
+                        pCur < -0.001 -> "#F6465D"
+                        else -> "#94A3B8"
+                    }
+                    addSeg("$cs${String.format(java.util.Locale.US, "%.2f", pCur)}%", pCurHex, true)
+                    text = sb
                     textSize = 10.5f
-                    setTextColor(Color.parseColor(if (pMax >= 2.0) "#0ECB81" else "#F0B90B"))
                 }
                 block.addView(l1)
                 block.addView(l2)
