@@ -3,6 +3,7 @@ package com.aoying.monitor.network
 import android.content.Context
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
+import com.aoying.monitor.data.UsStockContractHelper
 import com.aoying.monitor.model.AltSignalReview
 import com.aoying.monitor.model.AltStrategyType
 import com.aoying.monitor.model.AltSurgeCoin
@@ -234,6 +235,9 @@ class AltcoinSurgeEngine(
                         val rapidStr = String.format(Locale.US, "+%.2f%%", coin.rapidGainPct)
                         val chg24Str = String.format(Locale.US, "%+.2f%%", coin.change24hPct)
                         val volMillion = String.format(Locale.US, "%.1f", coin.quoteVol24h / 1_000_000.0)
+                        val isUsStock = UsStockContractHelper.isUsStockContract(coin.symbol)
+                        val usStockTag = if (isUsStock) "【美股合约】" else ""
+                        val usStockPrefix = if (isUsStock) "🇺🇸美股合约 · " else ""
                         val advice = if (coin.change24hPct < 0.0) {
                             "超跌旱地拔葱(${cfg.rapidWindowMinutes}分$rapidStr)，爆发强但波动极大，轻仓快进快出严设止损"
                         } else {
@@ -251,12 +255,13 @@ class AltcoinSurgeEngine(
                                 lastPrice = coin.price,
                                 change24hPct = coin.change24hPct,
                                 adviceText = advice,
-                                tagsSummary = "${cfg.rapidWindowMinutes}分爆拉$rapidStr · 24h $chg24Str · 24h额${volMillion}万U",
+                                tagsSummary = "${usStockPrefix}${cfg.rapidWindowMinutes}分爆拉$rapidStr · 24h $chg24Str · 24h额${volMillion}万U",
                                 createdAt = now
                             )
                         )
-                        val title = "⚡ 极速爆拉 | ${coin.baseCoin} (${coin.exchange}) ${cfg.rapidWindowMinutes}分 $rapidStr"
+                        val title = "⚡ 极速爆拉 | $usStockTag${coin.baseCoin} (${coin.exchange}) ${cfg.rapidWindowMinutes}分 $rapidStr"
                         val body = buildString {
+                            if (isUsStock) append("标的分类：🇺🇸 美股/ETF 永续合约\n")
                             append("合约盘口：${coin.exchange} · ${coin.symbol}")
                             append("\n最新价：${FormatUtils.formatPrice(coin.price)} USDT")
                             append("\n${cfg.rapidWindowMinutes}分钟爆拉：$rapidStr（阈值 ≥ +${fmtClean(rapidTargetPct)}%）")
@@ -291,10 +296,13 @@ class AltcoinSurgeEngine(
 
                         alertRecordMap[coin.baseCoin] = SurgeAlertRecord(now, coin.change24hPct)
 
+                        val isUsStock = UsStockContractHelper.isUsStockContract(coin.symbol)
+                        val usStockTag = if (isUsStock) "【美股合约】" else ""
                         val pctStr = String.format(Locale.US, "+%.2f%%", coin.change24hPct)
                         val volMillion = String.format(Locale.US, "%.1f", coin.quoteVol24h / 1_000_000.0)
-                        val title = "📈 涨幅异动 | ${coin.baseCoin} 24h $pctStr"
+                        val title = "📈 涨幅异动 | $usStockTag${coin.baseCoin} 24h $pctStr"
                         val body = buildString {
+                            if (isUsStock) append("标的分类：🇺🇸 美股/ETF 永续合约\n")
                             append("合约盘口：${coin.exchange} · ${coin.symbol}")
                             append("\n最新价：${FormatUtils.formatPrice(coin.price)} USDT")
                             append("\n24h 涨幅：$pctStr（已达设定阈值 ≥ +${fmtClean(targetPct)}%）")

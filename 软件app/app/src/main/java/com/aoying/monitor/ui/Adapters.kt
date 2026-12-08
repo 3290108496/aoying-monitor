@@ -10,6 +10,7 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
+import com.aoying.monitor.data.UsStockContractHelper
 import com.aoying.monitor.databinding.ItemAlertBinding
 import com.aoying.monitor.databinding.ItemAltReviewDayBinding
 import com.aoying.monitor.databinding.ItemAltReviewGroupBinding
@@ -413,7 +414,8 @@ class AltSignalAdapter(
                 }
             )
         )
-        b.tvAltSymbol.text = item.symbol
+        val isUsStock = UsStockContractHelper.isUsStockContract(item.symbol)
+        b.tvAltSymbol.text = if (isUsStock) "${item.symbol} [美股]" else item.symbol
         b.tvAltExchange.text = item.exchange.ifBlank { "Binance" }
         b.tvAltExchange.setTextColor(
             Color.parseColor(if (item.exchange == "Bybit") "#FDBA74" else "#93C5FD")
@@ -641,7 +643,8 @@ class AltReviewAdapter(
         val nowTimeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
             .format(java.util.Date(System.currentTimeMillis()))
         b.tvGrpNowTime.text = "🕐$nowTimeStr"
-        b.tvGrpSymbol.text = row.symbol
+        val isUsStock = UsStockContractHelper.isUsStockContract(row.symbol)
+        b.tvGrpSymbol.text = if (isUsStock) "${row.symbol}[美股]" else row.symbol
         b.tvGrpExchange.text = if (row.exchange.equals("Binance", ignoreCase = true)) "BN" else row.exchange
         b.tvGrpExchange.setTextColor(
             Color.parseColor(if (row.exchange == "Bybit") "#FDBA74" else "#93C5FD")
@@ -805,7 +808,8 @@ class AltSurgeAdapter(
         b.tvSurgeRank.setTextColor(
             Color.parseColor(if (isHot) "#F0B90B" else "#8A9BB5")
         )
-        b.tvSurgeSymbol.text = item.baseCoin
+        val isUsStock = UsStockContractHelper.isUsStockContract(item.symbol)
+        b.tvSurgeSymbol.text = if (isUsStock) "${item.baseCoin} [美股]" else item.baseCoin
         b.tvSurgeExchange.text = item.exchange
         b.tvSurgeHitBadge.visibility = if (item.hitTarget) View.VISIBLE else View.GONE
 

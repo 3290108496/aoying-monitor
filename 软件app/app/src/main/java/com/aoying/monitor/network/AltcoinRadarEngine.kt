@@ -3,6 +3,7 @@ package com.aoying.monitor.network
 import android.content.Context
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
+import com.aoying.monitor.data.UsStockContractHelper
 import com.aoying.monitor.model.AltRadarConfig
 import com.aoying.monitor.model.AltRadarSignal
 import com.aoying.monitor.model.AltSignalReview
@@ -133,6 +134,9 @@ class AltcoinRadarEngine(
             coroutineScope {
                 val bnJob = async {
                     if (!useBn) return@async emptyList<RawTicker24h>()
+                    if (!tradFiSynced) {
+                        runCatching { syncBinanceTradFiSymbols() }
+                    }
                     val tickers = runCatching { fetchBinanceAll24hrTickers() }.getOrDefault(emptyList())
                     if (tickers.isNotEmpty()) {
                         val fMap = runCatching { fetchBinanceFundingRates() }.getOrDefault(emptyMap())
@@ -381,6 +385,11 @@ class AltcoinRadarEngine(
                 val firstEntryPrice = todaySameCoin.minByOrNull { it.createdAt }?.entryPrice ?: sig.price
                 val advice = buildSignalAdvice(sig, pushSeq, firstEntryPrice)
 
+                val isUsStock = UsStockContractHelper.isUsStockContract(sig.symbol)
+                val finalTags = if (isUsStock && !sig.tags.contains("🇺🇸美股合约")) {
+                    listOf("🇺🇸美股合约") + sig.tags
+                } else sig.tags
+
                 repo.addAltSignalReview(
                     AltSignalReview(
                         id = now + sig.symbol.hashCode() + sig.strategy.ordinal,
@@ -393,7 +402,7 @@ class AltcoinRadarEngine(
                         lastPrice = sig.price,
                         change24hPct = sig.change24hPct,
                         adviceText = advice,
-                        tagsSummary = sig.tags.joinToString(" · "),
+                        tagsSummary = finalTags.joinToString(" · "),
                         createdAt = now
                     )
                 )
@@ -407,11 +416,13 @@ class AltcoinRadarEngine(
                         AltStrategyType.RAPID_PUMP -> "alt_surge"
                         AltStrategyType.PULLBACK -> "alt_pullback"
                     }
-                    val title = "${sig.strategy.label} | ${sig.symbol} [${sig.exchange}] (${sig.score}分)"
+                    val usStockTag = if (isUsStock) "【美股合约】" else ""
+                    val title = "${sig.strategy.label} | $usStockTag${sig.symbol} [${sig.exchange}] (${sig.score}分)"
                     val body = buildString {
+                        if (isUsStock) append("标的分类：🇺🇸 美股/ETF 永续合约\n")
                         append("现价：${FormatUtils.formatPrice(sig.price)} USDT (24h ${fmtSigned(sig.change24hPct)}%)")
                         append("\n建议：$advice")
-                        append("\n信号：${sig.tags.joinToString(" · ")}")
+                        append("\n信号：${finalTags.joinToString(" · ")}")
                         if (sig.supportPrice > 0.0 && sig.resistancePrice > 0.0) {
                             append("\n支撑：${FormatUtils.formatPrice(sig.supportPrice)}(${sig.supportLabel}) | 压力：${FormatUtils.formatPrice(sig.resistancePrice)}(${sig.resistanceLabel})")
                         }
@@ -1278,6 +1289,25 @@ class AltcoinRadarEngine(
         return null
     }
 
+    private fun syncBinanceTradFiSymbols() {
+        val raw = fetchBinanceBody("/fapi/v1/exchangeInfo") ?: return
+        val symbols = JsonParser.parseString(raw).asJsonObject.getAsJsonArray("symbols") ?: return
+        for (el in symbols) {
+            if (!el.isJsonObject) continue
+            val o = el.asJsonObject
+            val sym = o.get("symbol")?.asString ?: continue
+            val subTypes = o.getAsJsonArray("underlyingSubType") ?: continue
+            val isTradFi = subTypes.any { st ->
+                val v = st.asString.uppercase(Locale.US)
+                v.contains("TRADFI") || v.contains("EQUITY") || v.contains("STOCK")
+            }
+            if (isTradFi) {
+                UsStockContractHelper.registerTradFiSymbol(sym)
+            }
+        }
+        tradFiSynced = true
+    }
+
     private fun fetchBinanceAll24hrTickers(): List<RawTicker24h> {
         val raw = fetchBinanceBody("/fapi/v1/ticker/24hr") ?: return emptyList()
         val arr = JsonParser.parseString(raw).asJsonArray
@@ -1584,6 +1614,9 @@ class AltcoinRadarEngine(
 
         @Volatile
         private var activeBinanceHost = "fapi.binance.com"
+
+        @Volatile
+        private var tradFiSynced = false
 
         private val scanRoundCounter = AtomicInteger(0)
         private val alertCooldownMap = ConcurrentHashMap<String, Long>()
