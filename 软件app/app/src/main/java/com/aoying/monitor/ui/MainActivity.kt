@@ -95,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     private var radarControlExpanded = false
     private var strategyDrawerExpanded = false
     private var reviewHeaderExpanded = false
-    private var reviewCardsAllExpanded = false
+    private var reviewCardsAllExpanded = true
     private var reviewSearchQuery = ""
 
     // Floating window state on 看盘 / 老大 tab
@@ -1177,13 +1177,8 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnReviewToggleAll.setOnClickListener {
             reviewCardsAllExpanded = !reviewCardsAllExpanded
-            if (reviewCardsAllExpanded) {
-                altReviewAdapter.expandAll()
-                binding.btnReviewToggleAll.text = "📁 收起全部卡片"
-            } else {
-                altReviewAdapter.collapseAll()
-                binding.btnReviewToggleAll.text = "📂 展开全部卡片"
-            }
+            altReviewAdapter.setTodayCardsExpanded(reviewCardsAllExpanded)
+            binding.btnReviewToggleAll.text = if (reviewCardsAllExpanded) "📁 收起全部卡片" else "📂 展开全部卡片"
         }
 
         binding.etReviewSearch.addTextChangedListener(object : android.text.TextWatcher {
@@ -1319,7 +1314,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 reviews
             }
-            altReviewAdapter.submit(displayReviews)
+            altReviewAdapter.submit(displayReviews, forceShowToday = reviewSearchQuery.isNotEmpty())
             binding.tvRadarEmpty.text = if (reviewSearchQuery.isNotEmpty()) {
                 "今天（08:00起）暂未推送过包含「$reviewSearchQuery」的币种"
             } else {

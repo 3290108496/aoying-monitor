@@ -523,28 +523,21 @@ class AltReviewAdapter(
 
     // 历史日期默认折叠；记录用户手动展开过的历史 dayKey
     private val expandedHistoryDays = HashSet<String>()
+    // 今日整组卡片默认展开；点「收起全部卡片」可整块隐藏今日币种卡片
+    private var todayCardsExpanded = true
+    private var forceShowToday = false
     // 单币卡片默认折叠；记录用户手动展开的 "dayKey|symbol"
     private val expandedCoinGroups = HashSet<String>()
 
-    fun submit(list: List<AltSignalReview>) {
+    fun submit(list: List<AltSignalReview>, forceShowToday: Boolean = false) {
         rawReviews = list
+        this.forceShowToday = forceShowToday
         rebuildRows()
     }
 
-    fun expandAll() {
-        val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
-        for (r in rawReviews) {
-            val dk = AppRepository.reviewDayKey(r.createdAt)
-            if (dk == todayKey || expandedHistoryDays.contains(dk)) {
-                expandedCoinGroups.add("$dk|${r.symbol}")
-            }
-        }
-        notifyDataSetChanged()
-    }
-
-    fun collapseAll() {
-        expandedCoinGroups.clear()
-        notifyDataSetChanged()
+    fun setTodayCardsExpanded(expanded: Boolean) {
+        todayCardsExpanded = expanded
+        rebuildRows()
     }
 
     private fun rebuildRows() {
@@ -593,7 +586,7 @@ class AltReviewAdapter(
                 if (isDayExpanded) {
                     out.addAll(coinGroups)
                 }
-            } else {
+            } else if (todayCardsExpanded || forceShowToday) {
                 out.addAll(coinGroups)
             }
         }

@@ -880,6 +880,53 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Today Review Search Bar (Above Today Summary Card, Only visible in 胜率复盘) -->
+                <LinearLayout
+                    android:id="@+id/radarReviewSearchBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="34dp"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginBottom="7dp"
+                    android:background="@drawable/bg_card"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="🔍"
+                        android:textSize="12sp" />
+
+                    <EditText
+                        android:id="@+id/etReviewSearch"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="搜索当天已推币种（如 HYPE / SOXS）"
+                        android:imeOptions="actionSearch"
+                        android:inputType="textCapCharacters"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="#64748B"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        android:id="@+id/btnReviewSearchClear"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:text="×"
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
                 <!-- Collapsible Review Summary Strip (Same Toggle Button for Expand/Collapse) -->
                 <LinearLayout
                     android:id="@+id/radarReviewHeader"
@@ -954,7 +1001,7 @@
                                 android:background="@drawable/bg_chip"
                                 android:gravity="center"
                                 android:paddingHorizontal="9dp"
-                                android:text="📂 展开全部卡片"
+                                android:text="📁 收起全部卡片"
                                 android:textColor="@color/accent_amber"
                                 android:textSize="10.5sp"
                                 android:textStyle="bold" />
@@ -976,53 +1023,6 @@
                                 android:textSize="10.5sp" />
                         </LinearLayout>
                     </LinearLayout>
-                </LinearLayout>
-
-                <!-- Today Review Search Bar (Only visible in 胜率复盘) -->
-                <LinearLayout
-                    android:id="@+id/radarReviewSearchBar"
-                    android:layout_width="match_parent"
-                    android:layout_height="34dp"
-                    android:layout_marginHorizontal="12dp"
-                    android:layout_marginBottom="8dp"
-                    android:background="@drawable/bg_card"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="10dp"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="🔍"
-                        android:textSize="12sp" />
-
-                    <EditText
-                        android:id="@+id/etReviewSearch"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
-                        android:background="@android:color/transparent"
-                        android:hint="搜索当天已推币种（如 HYPE / SOXS）"
-                        android:imeOptions="actionSearch"
-                        android:inputType="textCapCharacters"
-                        android:maxLines="1"
-                        android:singleLine="true"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="#64748B"
-                        android:textSize="11.5sp" />
-
-                    <TextView
-                        android:id="@+id/btnReviewSearchClear"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:background="@drawable/bg_chip"
-                        android:gravity="center"
-                        android:text="×"
-                        android:textColor="#94A3B8"
-                        android:textSize="12sp"
-                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
