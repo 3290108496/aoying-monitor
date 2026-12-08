@@ -121,20 +121,22 @@ class AltcoinRadarEngine(
             var bybitTickers: List<RawTicker24h> = emptyList()
 
             coroutineScope {
-                val bnJob = if (useBn) async {
+                val bnJob = async {
+                    if (!useBn) return@async emptyList<RawTicker24h>()
                     val tickers = runCatching { fetchBinanceAll24hrTickers() }.getOrDefault(emptyList())
                     if (tickers.isNotEmpty()) {
                         val fMap = runCatching { fetchBinanceFundingRates() }.getOrDefault(emptyMap())
                         tickers.map { it.copy(fundingRatePct = fMap[it.symbol] ?: 0.0) }
                     } else emptyList()
-                } else null
+                }
 
-                val bybitJob = if (useBybit) async {
+                val bybitJob = async {
+                    if (!useBybit) return@async emptyList<RawTicker24h>()
                     runCatching { fetchBybitAllTickers() }.getOrDefault(emptyList())
-                } else null
+                }
 
-                bnTickers = bnJob?.await() ?: emptyList()
-                bybitTickers = bybitJob?.await() ?: emptyList()
+                bnTickers = bnJob.await()
+                bybitTickers = bybitJob.await()
             }
 
             // 合并去重：双所共有优先走 Binance（深度最深 + 真实主动买盘），Bybit 独有或币安受限时走 Bybit
