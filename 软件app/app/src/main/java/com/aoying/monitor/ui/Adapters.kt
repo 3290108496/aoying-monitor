@@ -386,8 +386,7 @@ class TraderPnlCycleAdapter(
 
 class AltSignalAdapter(
     private val onOpenChart: (String) -> Unit,
-    private val onOpenHeatmap: (String) -> Unit,
-    private val onQuickAlert: (AltRadarSignal) -> Unit
+    private val onOpenHeatmap: (String) -> Unit
 ) : RecyclerView.Adapter<AltSignalAdapter.VH>() {
 
     private var items: List<AltRadarSignal> = emptyList()
@@ -475,7 +474,6 @@ class AltSignalAdapter(
 
         b.btnAltHeatmap.setOnClickListener { onOpenHeatmap(item.symbol) }
         b.btnAltChart.setOnClickListener { onOpenChart(item.symbol) }
-        b.btnAltAddAlert.setOnClickListener { onQuickAlert(item) }
     }
 
     override fun getItemCount(): Int = items.size

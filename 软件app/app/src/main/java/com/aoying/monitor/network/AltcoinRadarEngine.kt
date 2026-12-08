@@ -114,6 +114,12 @@ class AltcoinRadarEngine(
         val tags: List<String>
     )
 
+    private data class ChopFilterResult(
+        val isChopRange: Boolean,
+        val isExtremeWickChop: Boolean,
+        val isTrueBreakout: Boolean
+    )
+
     suspend fun scanOnce(manualTrigger: Boolean = false): Result<List<AltRadarSignal>> = withContext(Dispatchers.IO) {
         val cfg = repo.altRadarConfig.value
         if (!manualTrigger && !cfg.enabled) return@withContext Result.success(repo.altSignals.value)
@@ -287,6 +293,15 @@ class AltcoinRadarEngine(
 
                 val structure = analyzeStructure(item.price, candles1h, candles15m)
                 val liqAnalysis = analyzeLiquidationClusters(item.price, candles1h, candles15m, fundingPct)
+                val chop = analyzeChopAndBreakout(
+                    cfg = cfg,
+                    price = item.price,
+                    candles1h = candles1h,
+                    candles15m = candles15m,
+                    cur15m = curCandle,
+                    volRatio = volRatio,
+                    oi15mPct = oi15mPct
+                )
 
                 // 公共狗庄加成（期现价差 + 大户/散户多空比 + 流动性买卖墙 + 清算地图 + OI 派发防接盘锁）
                 val spotPrice = if (ex == "Binance") {
@@ -297,7 +312,7 @@ class AltcoinRadarEngine(
                 val lsRatios = if (ex == "Binance") {
                     runCatching { fetchBinanceLongShortRatios(item.symbol) }.getOrNull()
                 } else null
-                val overlay = buildSmartMoneyOverlay(
+                val baseOverlay = buildSmartMoneyOverlay(
                     futuresPrice = item.price,
                     spotPrice = spotPrice,
                     topLsRatio = lsRatios?.first,
@@ -308,18 +323,24 @@ class AltcoinRadarEngine(
                     oi15mPct = oi15mPct,
                     oi1hPct = oi1hPct
                 )
+                val overlay = if (chop.isTrueBreakout) {
+                    baseOverlay.copy(
+                        bonusScore = baseOverlay.bonusScore + 8,
+                        tags = baseOverlay.tags + "🚀破24h箱体"
+                    )
+                } else baseOverlay
 
-                // 策略① 🚀 主升点火
-                if (cfg.enableIgnition && item.chg24hPct in ignMin24..ignMax24) {
+                // 策略① 🚀 主升点火（受箱体震荡过滤器保护；真突破直接走绿色通道放行）
+                if (cfg.enableIgnition && item.chg24hPct in ignMin24..ignMax24 && !chop.isChopRange) {
                     evaluateIgnition(
                         cfg, item, curCandle, cur15mPct, oi15mPct, volRatio, prevVolRatio,
                         fundingPct, vsBtcPct, takerBuyPct, depthSnap, liqAnalysis, structure, overlay, now
                     )?.let { signals.add(it) }
                 }
 
-                // 策略② 🚜 推土机慢牛（放宽至 -15%~+28%，不再漏 SOXSUSDT）
+                // 策略② 🚜 推土机慢牛（受箱体震荡过滤器保护；真突破直接走绿色通道放行）
                 if (cfg.enableSteadyClimb && item.chg24hPct in -15.0..(steadyMaxG + 10.0) &&
-                    candles15m.size >= cfg.steadyCandleCount.coerceIn(4, 12) + 4
+                    candles15m.size >= cfg.steadyCandleCount.coerceIn(4, 12) + 4 && !chop.isChopRange
                 ) {
                     evaluateSteadyClimb(
                         cfg, item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct,
@@ -327,15 +348,15 @@ class AltcoinRadarEngine(
                     )?.let { signals.add(it) }
                 }
 
-                // 策略③ 🕯️ 连续阳线（完全无视 24h 涨跌正负）
-                if (cfg.enableConsecutiveGreen && candles15m.size >= cfg.greenMinCount.coerceIn(3, 10) + 4) {
+                // 策略③ 🕯️ 连续阳线（仅过滤极端多空互杀长针，保留灵敏度）
+                if (cfg.enableConsecutiveGreen && candles15m.size >= cfg.greenMinCount.coerceIn(3, 10) + 4 && !chop.isExtremeWickChop) {
                     evaluateConsecutiveGreen(
                         cfg, item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct,
                         vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, overlay, now
                     )?.let { signals.add(it) }
                 }
 
-                // 策略④ 🤫 横盘吸筹偷跑（阶段 1：4h 横盘 + 1h/4h OI 悄悄暴涨）
+                // 策略④ 🤫 横盘吸筹偷跑（100% 豁免箱体震荡过滤器）
                 if (cfg.enableSidewaysAccum && candles1h.size >= 4) {
                     evaluateSidewaysAccum(
                         cfg, item, candles1h, cur15mPct, oi1hPct, oi4hPct, volRatio, fundingPct,
@@ -454,6 +475,87 @@ class AltcoinRadarEngine(
         } finally {
             scanning = false
         }
+    }
+
+    /**
+     * 🛡️ 箱体震荡过滤器 + 真突破绿色通道：
+     * 1) 效率比 ER（12h & 24h）
+     * 2) 24h 内 1h EMA20 反复穿越计数
+     * 3) 24h 箱体区间上沿突破判定
+     * 4) 15m 乱针互杀影线比
+     * 若满足真突破绿色通道（有效站出箱体上沿 ≥1.5% 且无长上影，或 放量≥2.5x + OI≥+5% 破箱体）直接放行！
+     */
+    private fun analyzeChopAndBreakout(
+        cfg: AltRadarConfig,
+        price: Double,
+        candles1h: List<Candle>,
+        candles15m: List<Candle>,
+        cur15m: Candle,
+        volRatio: Double,
+        oi15mPct: Double
+    ): ChopFilterResult {
+        if (!cfg.enableChopFilter || candles1h.size < 20) {
+            return ChopFilterResult(false, false, false)
+        }
+
+        // 1. 过去 24h（不含最近 2h）箱体上沿（90%分位防单根插针）
+        val boxSlice = candles1h.dropLast(2).takeLast(22)
+        val sortedHighs = boxSlice.map { it.high }.sorted()
+        val boxHigh = if (sortedHighs.isNotEmpty()) {
+            sortedHighs[((sortedHighs.size - 1) * 0.90).toInt().coerceIn(0, sortedHighs.lastIndex)]
+        } else 0.0
+
+        // 2. 真突破绿色通道检测
+        val curRange = (cur15m.high - cur15m.low).coerceAtLeast(1e-9)
+        val curUpperWickRatio = (cur15m.high - maxOf(cur15m.open, cur15m.close)).coerceAtLeast(0.0) / curRange
+        val cleanBreakout = boxHigh > 0.0 && price >= boxHigh * 1.015 && curUpperWickRatio < 0.35
+        val powerBreakout = boxHigh > 0.0 && price > boxHigh * 1.003 && volRatio >= 2.5 && oi15mPct >= 5.0
+        if (cleanBreakout || powerBreakout) {
+            return ChopFilterResult(isChopRange = false, isExtremeWickChop = false, isTrueBreakout = true)
+        }
+
+        // 3. Kaufman Efficiency Ratio (12h & 24h)
+        fun calcEr(slice: List<Candle>): Double {
+            if (slice.size < 4) return 0.5
+            val net = abs(slice.last().close - slice.first().open)
+            var sumMove = 0.0
+            for (i in 1 until slice.size) {
+                sumMove += abs(slice[i].close - slice[i - 1].close)
+            }
+            return if (sumMove > 0.0) (net / sumMove).coerceIn(0.0, 1.0) else 0.0
+        }
+        val er12 = calcEr(candles1h.takeLast(12))
+        val er24 = calcEr(candles1h.takeLast(24))
+
+        // 4. 24h 内收盘价反复穿越 1h EMA20 次数
+        val last24 = candles1h.takeLast(24)
+        val k = 2.0 / 21.0
+        var ema = candles1h.take((candles1h.size - 24).coerceAtLeast(1)).last().close
+        var crosses = 0
+        var prevAbove: Boolean? = null
+        for (c in last24) {
+            ema = c.close * k + ema * (1.0 - k)
+            val above = c.close >= ema
+            if (prevAbove != null && prevAbove != above) crosses++
+            prevAbove = above
+        }
+
+        // 5. 15m 乱针互杀影线比（近 12 根超过一半上下影线 > 1.8x 实体）
+        val recent12 = candles15m.takeLast(12)
+        val chopWickCount = recent12.count { c ->
+            val body = abs(c.close - c.open).coerceAtLeast(c.open * 0.0004)
+            val wicks = ((c.high - maxOf(c.open, c.close)) + (minOf(c.open, c.close) - c.low)).coerceAtLeast(0.0)
+            wicks > body * 1.8
+        }
+        val extremeWickChop = recent12.size >= 8 && chopWickCount >= (recent12.size * 0.65).toInt()
+        val insideBox = boxHigh > 0.0 && price <= boxHigh * 1.01
+
+        val isChop = when (cfg.chopFilterLevel.coerceIn(0, 2)) {
+            0 -> (er12 < 0.16 && er24 < 0.16 && crosses >= 6 && insideBox) || extremeWickChop
+            2 -> (insideBox && (er12 < 0.28 || crosses >= 4)) || extremeWickChop
+            else -> ((er12 < 0.22 && er24 < 0.22) || crosses >= 5) && insideBox || extremeWickChop
+        }
+        return ChopFilterResult(isChopRange = isChop, isExtremeWickChop = extremeWickChop, isTrueBreakout = false)
     }
 
     private fun buildSmartMoneyOverlay(

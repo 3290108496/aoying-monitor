@@ -243,6 +243,8 @@ data class AltRadarConfig(
     val pullbackVibrateEnabled: Boolean = true,
     val cooldownMinutes: Int = 30,
     val btcRedLightFilter: Boolean = true,
+    val enableChopFilter: Boolean = true,
+    val chopFilterLevel: Int = 1, // 0=宽松, 1=标准(推荐), 2=严格
     // 主升点火专属自定义参数
     val ignMin24hPct: Double = -20.0,
     val ignMax24hPct: Double = 25.0,

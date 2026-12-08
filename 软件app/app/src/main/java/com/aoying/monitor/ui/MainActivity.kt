@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private var strategyDrawerExpanded = false
     private var reviewHeaderExpanded = false
     private var reviewCardsAllExpanded = false
+    private var reviewSearchQuery = ""
 
     // Floating window state on 看盘 / 老大 tab
     private var immersiveNavHidden = false
@@ -1003,8 +1005,7 @@ class MainActivity : AppCompatActivity() {
 
         altSignalAdapter = AltSignalAdapter(
             onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
-            onOpenHeatmap = { sym -> jumpToCoinGlass(sym, "heatmap") },
-            onQuickAlert = { sig -> showAlertEditorDialog(editAlert = null, defaultSymbol = sig.symbol) }
+            onOpenHeatmap = { sym -> jumpToCoinGlass(sym, "heatmap") }
         )
         binding.rvAltSignals.layoutManager = LinearLayoutManager(this)
         binding.rvAltSignals.adapter = altSignalAdapter
@@ -1185,6 +1186,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.etReviewSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                reviewSearchQuery = s?.toString()?.trim()?.uppercase(Locale.US).orEmpty()
+                binding.btnReviewSearchClear.visibility = if (reviewSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+                if (currentRadarFilter == "review") renderAltRadarLists()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        binding.btnReviewSearchClear.setOnClickListener {
+            binding.etReviewSearch.setText("")
+        }
+
         binding.btnRadarScanNow.setOnClickListener {
             binding.btnRadarScanNow.isEnabled = false
             binding.btnRadarScanNow.text = "扫描中..."
@@ -1269,6 +1283,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderAltRadarLists() {
         val isReview = currentRadarFilter == "review"
         binding.radarReviewHeader.visibility = if (isReview) View.VISIBLE else View.GONE
+        binding.radarReviewSearchBar.visibility = if (isReview) View.VISIBLE else View.GONE
         binding.rvAltReviews.visibility = if (isReview) View.VISIBLE else View.GONE
         binding.rvAltSignals.visibility = if (isReview) View.GONE else View.VISIBLE
 
@@ -1298,9 +1313,19 @@ class MainActivity : AppCompatActivity() {
             val byType = AltReviewAdapter.formatByTypeWinRate(todayItems)
             binding.tvRadarReviewByType.text = if (byType.isNotBlank()) "今日分类型胜率：$byType" else "今日暂无推送（历史日期自动折叠在下方）"
 
-            altReviewAdapter.submit(reviews)
-            binding.tvRadarEmpty.text = "暂无高分信号复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号或命中极速爆拉时会自动入库追踪"
-            binding.tvRadarEmpty.visibility = if (reviews.isEmpty()) View.VISIBLE else View.GONE
+            // 搜索仅限制于当天（08:00 周期内）已经推送的币种
+            val displayReviews = if (reviewSearchQuery.isNotEmpty()) {
+                todayItems.filter { it.symbol.uppercase(Locale.US).contains(reviewSearchQuery) }
+            } else {
+                reviews
+            }
+            altReviewAdapter.submit(displayReviews)
+            binding.tvRadarEmpty.text = if (reviewSearchQuery.isNotEmpty()) {
+                "今天（08:00起）暂未推送过包含「$reviewSearchQuery」的币种"
+            } else {
+                "暂无高分信号复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号或命中极速爆拉时会自动入库追踪"
+            }
+            binding.tvRadarEmpty.visibility = if (displayReviews.isEmpty()) View.VISIBLE else View.GONE
         } else {
             val all = repo.altSignals.value
             val filtered = when (currentRadarFilter) {
@@ -1371,6 +1396,121 @@ class MainActivity : AppCompatActivity() {
 
         styleToggle(binding.btnToggleRapid, "⚡ 爆拉", surgeCfg.enableRapidPump, "#FB7185")
         styleMode(binding.btnRapidModeVibrate, binding.btnRapidModeOnly, surgeCfg.vibrateEnabled)
+    }
+
+    /**
+     * 全屏覆盖式参数/说明弹窗（完全铺满手机屏幕，顶部标题栏 + 中间滚动内容 + 底部固定操作栏）
+     */
+    private fun showFullscreenOverlayDialog(
+        title: String,
+        bodyScrollView: android.widget.ScrollView,
+        positiveText: String?,
+        onPositive: (() -> Unit)? = null
+    ) {
+        val dp = resources.displayMetrics.density
+        val dialog = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0B101B"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        // Top Header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#111827"))
+            setPadding((16 * dp).toInt(), (14 * dp).toInt(), (16 * dp).toInt(), (14 * dp).toInt())
+        }
+        val tvTitle = TextView(this).apply {
+            text = title
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnClose = TextView(this).apply {
+            text = "✕ 关闭"
+            setBackgroundResource(R.drawable.bg_chip)
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 12f
+            setPadding((10 * dp).toInt(), (5 * dp).toInt(), (10 * dp).toInt(), (5 * dp).toInt())
+            setOnClickListener { dialog.dismiss() }
+        }
+        header.addView(tvTitle)
+        header.addView(btnClose)
+        wrapper.addView(header)
+
+        // Middle ScrollView
+        bodyScrollView.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        )
+        wrapper.addView(bodyScrollView)
+
+        // Bottom Action Bar
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#111827"))
+            setPadding((16 * dp).toInt(), (10 * dp).toInt(), (16 * dp).toInt(), (14 * dp).toInt())
+        }
+        if (positiveText != null && onPositive != null) {
+            val btnCancel = TextView(this).apply {
+                text = "取消"
+                setBackgroundResource(R.drawable.bg_chip)
+                setTextColor(Color.parseColor("#CBD5E1"))
+                textSize = 13.5f
+                gravity = Gravity.CENTER
+                setPadding(0, (11 * dp).toInt(), 0, (11 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener { dialog.dismiss() }
+            }
+            val btnOk = TextView(this).apply {
+                text = positiveText
+                setBackgroundResource(R.drawable.bg_btn_amber)
+                setTextColor(Color.parseColor("#111827"))
+                textSize = 13.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(0, (11 * dp).toInt(), 0, (11 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.8f).apply {
+                    marginStart = (10 * dp).toInt()
+                }
+                setOnClickListener {
+                    onPositive()
+                    dialog.dismiss()
+                }
+            }
+            footer.addView(btnCancel)
+            footer.addView(btnOk)
+        } else {
+            val btnDone = TextView(this).apply {
+                text = "知道了"
+                setBackgroundResource(R.drawable.bg_btn_amber)
+                setTextColor(Color.parseColor("#111827"))
+                textSize = 13.5f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(0, (11 * dp).toInt(), 0, (11 * dp).toInt())
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                setOnClickListener { dialog.dismiss() }
+            }
+            footer.addView(btnDone)
+        }
+        wrapper.addView(footer)
+
+        dialog.setContentView(wrapper)
+        dialog.window?.apply {
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.parseColor("#0B101B")))
+            statusBarColor = Color.parseColor("#111827")
+        }
+        dialog.show()
     }
 
     private fun showAltRadarConfigDialog() {
@@ -1522,9 +1662,28 @@ class MainActivity : AppCompatActivity() {
         val (r1, swEnabled) = makeSwitchRow("开启山寨猎庄后台实时扫描", cfg.enabled)
         val (rPush, swPush) = makeSwitchRow("达标信号触发手机通知（震动在面板选）", cfg.pushAlertEnabled)
         val (rRed, swRed) = makeSwitchRow("大盘红灯保护（BTC 15m≤-1.5% 静音普通主升）", cfg.btcRedLightFilter)
+        val (rChop, swChop) = makeSwitchRow("🛡️ 开启箱体震荡过滤器（自动豁免真突破 & 横盘吸筹）", cfg.enableChopFilter)
         root.addView(r1)
         root.addView(rPush)
         root.addView(rRed)
+        root.addView(rChop)
+
+        val lblChopLvl = TextView(this).apply {
+            text = "震荡过滤强度（拦截如 FIGHTUSDT 这种 24h 画门箱体）"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11.5f
+        }
+        val chopOptions = listOf(
+            "宽松（只滤极端画门：ER<0.16 且均线穿越≥6次）",
+            "标准（推荐：ER<0.22 或均线穿越≥5次且困箱体内）",
+            "严格（强趋势：必须站出24h箱体上沿或强放量破局）"
+        )
+        val spChopLevel = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, chopOptions)
+            setSelection(cfg.chopFilterLevel.coerceIn(0, 2))
+        }
+        root.addView(lblChopLvl)
+        root.addView(spChopLevel)
 
         val etPoll = makeField("扫描间隔（秒，15~300）", "后台每隔多少秒扫一次全市场，默认 30 秒", cfg.pollIntervalSec.toString(), false)
         val etVol = makeField("最低 24h 成交额（百万 USDT）", "过滤死币和流动性差的土狗；默认 5（即 500 万 U）", fmtNum(cfg.minVolume24hMillion), true)
@@ -1601,77 +1760,79 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "已填入「🛡️ 严选高胜率」推荐参数，点底部保存生效", Toast.LENGTH_SHORT).show()
         }
 
-        AlertDialog.Builder(this)
-            .setTitle("⚙️ 山寨猎庄全策略参数")
-            .setView(scroll)
-            .setPositiveButton("保存并立即扫描") { _, _ ->
-                val selSrc = srcOptions.getOrElse(spSource.selectedItemPosition) { RadarDataSource.DUAL }
-                val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 30).coerceIn(15, 300)
-                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 5.0).coerceIn(0.5, 500.0)
-                val score = (etScore.text.toString().trim().toIntOrNull() ?: 75).coerceIn(55, 95)
-                val cd = (etCd.text.toString().trim().toIntOrNull() ?: 30).coerceIn(1, 720)
+        showFullscreenOverlayDialog(
+            title = "⚙️ 山寨猎庄全策略参数",
+            bodyScrollView = scroll,
+            positiveText = "保存并立即扫描"
+        ) {
+            val selSrc = srcOptions.getOrElse(spSource.selectedItemPosition) { RadarDataSource.DUAL }
+            val chopLvl = spChopLevel.selectedItemPosition.coerceIn(0, 2)
+            val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 30).coerceIn(15, 300)
+            val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 5.0).coerceIn(0.5, 500.0)
+            val score = (etScore.text.toString().trim().toIntOrNull() ?: 75).coerceIn(55, 95)
+            val cd = (etCd.text.toString().trim().toIntOrNull() ?: 30).coerceIn(1, 720)
 
-                val ignMin24 = (etIgnMin24.text.toString().trim().toDoubleOrNull() ?: -20.0).coerceIn(-80.0, 50.0)
-                val ignMax24 = (etIgnMax24.text.toString().trim().toDoubleOrNull() ?: 25.0).coerceIn(1.0, 200.0)
-                val ignMin15m = (etIgnMin15m.text.toString().trim().toDoubleOrNull() ?: 0.8).coerceIn(0.1, 30.0)
-                val ignOi = (etIgnOi.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 50.0)
-                val ignVol = (etIgnVol.text.toString().trim().toDoubleOrNull() ?: 1.8).coerceIn(1.0, 20.0)
+            val ignMin24 = (etIgnMin24.text.toString().trim().toDoubleOrNull() ?: -20.0).coerceIn(-80.0, 50.0)
+            val ignMax24 = (etIgnMax24.text.toString().trim().toDoubleOrNull() ?: 25.0).coerceIn(1.0, 200.0)
+            val ignMin15m = (etIgnMin15m.text.toString().trim().toDoubleOrNull() ?: 0.8).coerceIn(0.1, 30.0)
+            val ignOi = (etIgnOi.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 50.0)
+            val ignVol = (etIgnVol.text.toString().trim().toDoubleOrNull() ?: 1.8).coerceIn(1.0, 20.0)
 
-                val stN = (etSteadyN.text.toString().trim().toIntOrNull() ?: 6).coerceIn(4, 12)
-                val stGreen = (etSteadyGreen.text.toString().trim().toIntOrNull() ?: 5).coerceIn(3, stN)
-                val stMinG = (etSteadyMinG.text.toString().trim().toDoubleOrNull() ?: 2.5).coerceIn(1.0, 50.0)
-                val stMaxG = (etSteadyMaxG.text.toString().trim().toDoubleOrNull() ?: 18.0).coerceIn(3.0, 100.0)
-                val stR2 = (etSteadyR2.text.toString().trim().toDoubleOrNull() ?: 0.80).coerceIn(0.50, 0.98)
-                val stAmp = (etSteadyAmp.text.toString().trim().toDoubleOrNull() ?: 8.5).coerceIn(2.0, 30.0)
+            val stN = (etSteadyN.text.toString().trim().toIntOrNull() ?: 6).coerceIn(4, 12)
+            val stGreen = (etSteadyGreen.text.toString().trim().toIntOrNull() ?: 5).coerceIn(3, stN)
+            val stMinG = (etSteadyMinG.text.toString().trim().toDoubleOrNull() ?: 2.5).coerceIn(1.0, 50.0)
+            val stMaxG = (etSteadyMaxG.text.toString().trim().toDoubleOrNull() ?: 18.0).coerceIn(3.0, 100.0)
+            val stR2 = (etSteadyR2.text.toString().trim().toDoubleOrNull() ?: 0.80).coerceIn(0.50, 0.98)
+            val stAmp = (etSteadyAmp.text.toString().trim().toDoubleOrNull() ?: 8.5).coerceIn(2.0, 30.0)
 
-                val gCnt = (etGreenMinCnt.text.toString().trim().toIntOrNull() ?: 4).coerceIn(3, 10)
-                val gGain = (etGreenMinGain.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 30.0)
-                val gReds = (etGreenMaxReds.text.toString().trim().toIntOrNull() ?: 2).coerceIn(0, 4)
-                val gDrop = (etGreenMaxDrop.text.toString().trim().toDoubleOrNull() ?: 0.6).coerceIn(0.1, 3.0)
-                val gPb = (etGreenMaxPb.text.toString().trim().toDoubleOrNull() ?: 25.0).coerceIn(5.0, 60.0)
-                val aAmp = (etAccumAmp.text.toString().trim().toDoubleOrNull() ?: 6.5).coerceIn(2.0, 20.0)
-                val aOi = (etAccumOi.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(3.0, 100.0)
+            val gCnt = (etGreenMinCnt.text.toString().trim().toIntOrNull() ?: 4).coerceIn(3, 10)
+            val gGain = (etGreenMinGain.text.toString().trim().toDoubleOrNull() ?: 2.0).coerceIn(0.5, 30.0)
+            val gReds = (etGreenMaxReds.text.toString().trim().toIntOrNull() ?: 2).coerceIn(0, 4)
+            val gDrop = (etGreenMaxDrop.text.toString().trim().toDoubleOrNull() ?: 0.6).coerceIn(0.1, 3.0)
+            val gPb = (etGreenMaxPb.text.toString().trim().toDoubleOrNull() ?: 25.0).coerceIn(5.0, 60.0)
+            val aAmp = (etAccumAmp.text.toString().trim().toDoubleOrNull() ?: 6.5).coerceIn(2.0, 20.0)
+            val aOi = (etAccumOi.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(3.0, 100.0)
 
-                repo.updateAltRadarConfig {
-                    it.copy(
-                        enabled = swEnabled.isChecked,
-                        dataSource = selSrc,
-                        pollIntervalSec = poll,
-                        minVolume24hMillion = vol,
-                        alertScoreThreshold = score,
-                        cooldownMinutes = cd,
-                        enableIgnition = swIgn.isChecked,
-                        enableSteadyClimb = swSteady.isChecked,
-                        enableConsecutiveGreen = swGreen.isChecked,
-                        enableSidewaysAccum = swAccum.isChecked,
-                        enablePullback = false,
-                        pushAlertEnabled = swPush.isChecked,
-                        btcRedLightFilter = swRed.isChecked,
-                        ignMin24hPct = ignMin24,
-                        ignMax24hPct = ignMax24,
-                        ignMin15mPct = ignMin15m,
-                        ignMinOi15mPct = ignOi,
-                        ignMinVolRatio = ignVol,
-                        steadyCandleCount = stN,
-                        steadyMinGreenCount = stGreen,
-                        steadyMinGainPct = stMinG,
-                        steadyMaxGainPct = stMaxG,
-                        steadyMinR2 = stR2,
-                        steadyMaxSingleAmpPct = stAmp,
-                        greenMinCount = gCnt,
-                        greenMinGainPct = gGain,
-                        greenMaxMinorReds = gReds,
-                        greenMaxRedDropPct = gDrop,
-                        greenMaxPullbackRatioPct = gPb,
-                        accumMax4hAmpPct = aAmp,
-                        accumMinOiPct = aOi
-                    )
-                }
-                MonitorForegroundService.scanAltRadarNow(this)
-                Toast.makeText(this, "参数已保存，正在按新配置双所扫描...", Toast.LENGTH_SHORT).show()
+            repo.updateAltRadarConfig {
+                it.copy(
+                    enabled = swEnabled.isChecked,
+                    dataSource = selSrc,
+                    pollIntervalSec = poll,
+                    minVolume24hMillion = vol,
+                    alertScoreThreshold = score,
+                    cooldownMinutes = cd,
+                    enableIgnition = swIgn.isChecked,
+                    enableSteadyClimb = swSteady.isChecked,
+                    enableConsecutiveGreen = swGreen.isChecked,
+                    enableSidewaysAccum = swAccum.isChecked,
+                    enablePullback = false,
+                    pushAlertEnabled = swPush.isChecked,
+                    btcRedLightFilter = swRed.isChecked,
+                    enableChopFilter = swChop.isChecked,
+                    chopFilterLevel = chopLvl,
+                    ignMin24hPct = ignMin24,
+                    ignMax24hPct = ignMax24,
+                    ignMin15mPct = ignMin15m,
+                    ignMinOi15mPct = ignOi,
+                    ignMinVolRatio = ignVol,
+                    steadyCandleCount = stN,
+                    steadyMinGreenCount = stGreen,
+                    steadyMinGainPct = stMinG,
+                    steadyMaxGainPct = stMaxG,
+                    steadyMinR2 = stR2,
+                    steadyMaxSingleAmpPct = stAmp,
+                    greenMinCount = gCnt,
+                    greenMinGainPct = gGain,
+                    greenMaxMinorReds = gReds,
+                    greenMaxRedDropPct = gDrop,
+                    greenMaxPullbackRatioPct = gPb,
+                    accumMax4hAmpPct = aAmp,
+                    accumMinOiPct = aOi
+                )
             }
-            .setNegativeButton("取消", null)
-            .show()
+            MonitorForegroundService.scanAltRadarNow(this)
+            Toast.makeText(this, "参数已保存，正在按新配置双所扫描...", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showAltRadarParamGuideDialog() {
@@ -1729,11 +1890,11 @@ class MainActivity : AppCompatActivity() {
             setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (12 * dp).toInt())
         }
         sv.addView(tv)
-        AlertDialog.Builder(this)
-            .setTitle("📖 猎庄参数详解与实战推荐")
-            .setView(sv)
-            .setPositiveButton("知道了", null)
-            .show()
+        showFullscreenOverlayDialog(
+            title = "📖 猎庄参数详解与实战推荐",
+            bodyScrollView = sv,
+            positiveText = null
+        )
     }
 
     private fun showAltSurgeConfigDialog() {
@@ -1814,39 +1975,38 @@ class MainActivity : AppCompatActivity() {
         val etCd = makeField("⏳ 24h 榜同币冷却（分钟，默认 60）", cfg.cooldownMinutes.toString(), decimal = false)
         val etStep = makeField("📈 24h 阶梯追报幅度（%，如填 50 则 150%/200% 再报，0=关）", fmtStep, decimal = true)
 
-        AlertDialog.Builder(this)
-            .setTitle("⚙️ 涨幅异动 / 极速爆拉参数")
-            .setView(scroll)
-            .setPositiveButton("保存并立即扫描") { _, _ ->
-                val rapidWin = (etRapidWin.text.toString().trim().toIntOrNull() ?: 5).coerceIn(1, 30)
-                val rapidPct = (etRapidPct.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(1.0, 500.0)
-                val rapidCd = (etRapidCd.text.toString().trim().toIntOrNull() ?: 15).coerceIn(1, 720)
-                val target = (etTarget.text.toString().trim().toDoubleOrNull() ?: 100.0).coerceIn(1.0, 10000.0)
-                val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 15).coerceIn(5, 300)
-                val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1000.0)
-                val cd = (etCd.text.toString().trim().toIntOrNull() ?: 60).coerceIn(1, 1440)
-                val step = (etStep.text.toString().trim().toDoubleOrNull() ?: 50.0).coerceIn(0.0, 5000.0)
-                repo.updateAltSurgeConfig {
-                    it.copy(
-                        enabled = swEnabled.isChecked,
-                        enableRapidPump = swRapid.isChecked,
-                        enable24hSurge = sw24h.isChecked,
-                        excludeMajors = swExcl.isChecked,
-                        rapidWindowMinutes = rapidWin,
-                        rapidGainPct = rapidPct,
-                        rapidCooldownMinutes = rapidCd,
-                        targetGainPct = target,
-                        pollIntervalSec = poll,
-                        minVolume24hMillion = vol,
-                        cooldownMinutes = cd,
-                        stepRepeatPct = step
-                    )
-                }
-                MonitorForegroundService.scanAltSurgeNow(this)
-                Toast.makeText(this, "参数已保存，正在扫描全网合约榜...", Toast.LENGTH_SHORT).show()
+        showFullscreenOverlayDialog(
+            title = "⚙️ 涨幅异动 / 极速爆拉参数",
+            bodyScrollView = scroll,
+            positiveText = "保存并立即扫描"
+        ) {
+            val rapidWin = (etRapidWin.text.toString().trim().toIntOrNull() ?: 5).coerceIn(1, 30)
+            val rapidPct = (etRapidPct.text.toString().trim().toDoubleOrNull() ?: 10.0).coerceIn(1.0, 500.0)
+            val rapidCd = (etRapidCd.text.toString().trim().toIntOrNull() ?: 15).coerceIn(1, 720)
+            val target = (etTarget.text.toString().trim().toDoubleOrNull() ?: 100.0).coerceIn(1.0, 10000.0)
+            val poll = (etPoll.text.toString().trim().toIntOrNull() ?: 15).coerceIn(5, 300)
+            val vol = (etVol.text.toString().trim().toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1000.0)
+            val cd = (etCd.text.toString().trim().toIntOrNull() ?: 60).coerceIn(1, 1440)
+            val step = (etStep.text.toString().trim().toDoubleOrNull() ?: 50.0).coerceIn(0.0, 5000.0)
+            repo.updateAltSurgeConfig {
+                it.copy(
+                    enabled = swEnabled.isChecked,
+                    enableRapidPump = swRapid.isChecked,
+                    enable24hSurge = sw24h.isChecked,
+                    excludeMajors = swExcl.isChecked,
+                    rapidWindowMinutes = rapidWin,
+                    rapidGainPct = rapidPct,
+                    rapidCooldownMinutes = rapidCd,
+                    targetGainPct = target,
+                    pollIntervalSec = poll,
+                    minVolume24hMillion = vol,
+                    cooldownMinutes = cd,
+                    stepRepeatPct = step
+                )
             }
-            .setNegativeButton("取消", null)
-            .show()
+            MonitorForegroundService.scanAltSurgeNow(this)
+            Toast.makeText(this, "参数已保存，正在扫描全网合约榜...", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showAlertEditorDialog(editAlert: PriceAlert? = null, defaultSymbol: String = currentSymbol) {

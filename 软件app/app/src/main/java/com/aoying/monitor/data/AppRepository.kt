@@ -580,6 +580,7 @@ class AppRepository private constructor(context: Context) {
             val hasV155 = raw.contains("ignMin24hPct")
             val hasV156 = raw.contains("greenMinCount")
             val hasV157 = raw.contains("greenMaxMinorReds")
+            val hasV161 = raw.contains("enableChopFilter")
             parsed.copy(
                 dataSource = if (raw.contains("dataSource") && parsed.dataSource != null) parsed.dataSource else RadarDataSource.DUAL,
                 pollIntervalSec = if (raw.contains("pollIntervalSec")) parsed.pollIntervalSec.coerceIn(15, 300) else 30,
@@ -596,6 +597,8 @@ class AppRepository private constructor(context: Context) {
                 pullbackVibrateEnabled = if (raw.contains("pullbackVibrateEnabled")) parsed.pullbackVibrateEnabled else legacyVib,
                 cooldownMinutes = if (parsed.cooldownMinutes <= 0) 30 else parsed.cooldownMinutes,
                 btcRedLightFilter = if (raw.contains("btcRedLightFilter")) parsed.btcRedLightFilter else true,
+                enableChopFilter = if (hasV161) parsed.enableChopFilter else true,
+                chopFilterLevel = if (hasV161) parsed.chopFilterLevel.coerceIn(0, 2) else 1,
                 ignMin24hPct = if (hasV155) parsed.ignMin24hPct.coerceIn(-80.0, 50.0) else -20.0,
                 ignMax24hPct = if (hasV155) parsed.ignMax24hPct.coerceIn(1.0, 200.0) else 25.0,
                 ignMin15mPct = if (hasV155) parsed.ignMin15mPct.coerceIn(0.1, 30.0) else 0.8,
