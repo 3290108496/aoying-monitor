@@ -292,6 +292,8 @@ data class AltRadarSignal(
     val liquiditySummary: String = "",
     val liquidationSummary: String = "",
     val tags: List<String> = emptyList(),
+    val tier: String = "A", // "S"=主力背书, "A"=观察
+    val engineVersion: String = "v2_main",
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -307,6 +309,8 @@ data class AltSignalReview(
     val change24hPct: Double = 0.0,
     val adviceText: String = "",
     val tagsSummary: String = "",
+    val tier: String = "A",
+    val engineVersion: String = "v2_main",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     val maxGainPct: Double

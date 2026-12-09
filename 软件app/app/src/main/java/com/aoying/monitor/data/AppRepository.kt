@@ -89,8 +89,16 @@ class AppRepository private constructor(context: Context) {
     private val _altSignals = MutableStateFlow<List<AltRadarSignal>>(emptyList())
     val altSignals: StateFlow<List<AltRadarSignal>> = _altSignals.asStateFlow()
 
-    private val _altReviews = MutableStateFlow(loadAltReviews())
+    private val _altReviews = MutableStateFlow(loadAltReviews(KEY_ALT_REVIEWS, "v2_main"))
     val altReviews: StateFlow<List<AltSignalReview>> = _altReviews.asStateFlow()
+
+    // 上一代 v1 影子对照引擎复盘记录（静默写入，不发通知/不出卡片，默认不自动传电脑）
+    private val _altShadowReviews = MutableStateFlow(loadAltReviews(KEY_ALT_SHADOW_REVIEWS, "v1_shadow"))
+    val altShadowReviews: StateFlow<List<AltSignalReview>> = _altShadowReviews.asStateFlow()
+
+    // 原胜率复盘手动一键传输队列（用户点击「📡 一键传输」后入队，PC 拉取 ACK 后自动移出）
+    private val _shadowManualSyncIds = MutableStateFlow(loadIdSet(KEY_SHADOW_MANUAL_SYNC_IDS))
+    val shadowManualSyncIds: StateFlow<Set<Long>> = _shadowManualSyncIds.asStateFlow()
 
     // 管理员版：已由电脑 web-radar 确认接收(ACK)的复盘卡片 ID 集合
     private val _syncedReviewIds = MutableStateFlow(loadSyncedReviewIds())
@@ -383,63 +391,130 @@ class AppRepository private constructor(context: Context) {
         }
     }
 
+    fun addAltShadowReview(review: AltSignalReview) {
+        synchronized(reviewLock) {
+            val next = (listOf(review) + _altShadowReviews.value).take(MAX_ALT_REVIEWS)
+            _altShadowReviews.value = next
+            prefs.edit().putString(KEY_ALT_SHADOW_REVIEWS, gson.toJson(next)).apply()
+        }
+    }
+
+    /**
+     * 手动一键将「原胜率复盘（v1_shadow）」所有尚未同步的记录加入传输队列，返回本次新入队条数
+     */
+    fun queueAllShadowReviewsForTransfer(): Int {
+        synchronized(reviewLock) {
+            val cutoff = System.currentTimeMillis() - 48L * 3600L * 1000L
+            val synced = _syncedReviewIds.value
+            val unsyncedIds = _altShadowReviews.value
+                .filter { it.createdAt >= cutoff && !synced.contains(it.id) }
+                .map { it.id }
+            if (unsyncedIds.isEmpty()) return 0
+            val merged = LinkedHashSet<Long>(_shadowManualSyncIds.value)
+            val before = merged.size
+            merged.addAll(unsyncedIds)
+            _shadowManualSyncIds.value = merged.toSet()
+            prefs.edit().putString(KEY_SHADOW_MANUAL_SYNC_IDS, gson.toJson(merged.toList())).apply()
+            return unsyncedIds.size.coerceAtLeast(merged.size - before)
+        }
+    }
+
+    private fun refreshReviewListPrices(
+        current: List<AltSignalReview>,
+        priceMap: Map<String, Double>,
+        change24hMap: Map<String, Double>,
+        defaultEngine: String
+    ): Pair<Boolean, List<AltSignalReview>> {
+        if (current.isEmpty()) return false to current
+        var changed = false
+        val updated = current.map { r ->
+            val p = priceMap[r.symbol] ?: return@map r
+            val newHigh = maxOf(r.maxHighPrice, p)
+            val newChg24 = change24hMap[r.symbol] ?: r.change24hPct
+            if (newHigh != r.maxHighPrice || p != r.lastPrice || newChg24 != r.change24hPct) {
+                changed = true
+                AltSignalReview(
+                    id = r.id,
+                    symbol = r.symbol,
+                    exchange = (r.exchange as String?).orEmpty().ifBlank { "Binance" },
+                    strategy = (r.strategy as AltStrategyType?) ?: AltStrategyType.IGNITION,
+                    score = r.score,
+                    entryPrice = r.entryPrice,
+                    maxHighPrice = newHigh,
+                    lastPrice = p,
+                    change24hPct = newChg24,
+                    adviceText = (r.adviceText as String?).orEmpty(),
+                    tagsSummary = (r.tagsSummary as String?).orEmpty(),
+                    tier = (r.tier as String?).orEmpty().ifBlank { "A" },
+                    engineVersion = (r.engineVersion as String?).orEmpty().ifBlank { defaultEngine },
+                    createdAt = r.createdAt
+                )
+            } else r
+        }
+        return changed to updated
+    }
+
     fun updateAltReviewsWithPrices(priceMap: Map<String, Double>, change24hMap: Map<String, Double> = emptyMap()) {
         if (priceMap.isEmpty()) return
         synchronized(reviewLock) {
-            val current = _altReviews.value
-            if (current.isEmpty()) return
-            var changed = false
-            val updated = current.map { r ->
-                val p = priceMap[r.symbol] ?: return@map r
-                val newHigh = maxOf(r.maxHighPrice, p)
-                val newChg24 = change24hMap[r.symbol] ?: r.change24hPct
-                if (newHigh != r.maxHighPrice || p != r.lastPrice || newChg24 != r.change24hPct) {
-                    changed = true
-                    AltSignalReview(
-                        id = r.id,
-                        symbol = r.symbol,
-                        exchange = (r.exchange as String?).orEmpty().ifBlank { "Binance" },
-                        strategy = (r.strategy as AltStrategyType?) ?: AltStrategyType.IGNITION,
-                        score = r.score,
-                        entryPrice = r.entryPrice,
-                        maxHighPrice = newHigh,
-                        lastPrice = p,
-                        change24hPct = newChg24,
-                        adviceText = (r.adviceText as String?).orEmpty(),
-                        tagsSummary = (r.tagsSummary as String?).orEmpty(),
-                        createdAt = r.createdAt
-                    )
-                } else r
+            val (mainChanged, mainUpdated) = refreshReviewListPrices(_altReviews.value, priceMap, change24hMap, "v2_main")
+            if (mainChanged) {
+                _altReviews.value = mainUpdated
+                prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(mainUpdated)).apply()
             }
-            if (changed) {
-                _altReviews.value = updated
-                prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(updated)).apply()
+            val (shadowChanged, shadowUpdated) = refreshReviewListPrices(_altShadowReviews.value, priceMap, change24hMap, "v1_shadow")
+            if (shadowChanged) {
+                _altShadowReviews.value = shadowUpdated
+                prefs.edit().putString(KEY_ALT_SHADOW_REVIEWS, gson.toJson(shadowUpdated)).apply()
             }
         }
     }
 
-    fun deleteAltReviewsBySymbolAndDay(symbol: String, dayKey: String) {
+    fun deleteAltReviewsBySymbolAndDay(symbol: String, dayKey: String, isShadow: Boolean = false) {
         synchronized(reviewLock) {
-            val next = _altReviews.value.filterNot {
-                it.symbol.equals(symbol, ignoreCase = true) && reviewDayKey(it.createdAt) == dayKey
+            if (isShadow) {
+                val next = _altShadowReviews.value.filterNot {
+                    it.symbol.equals(symbol, ignoreCase = true) && reviewDayKey(it.createdAt) == dayKey
+                }
+                _altShadowReviews.value = next
+                prefs.edit().putString(KEY_ALT_SHADOW_REVIEWS, gson.toJson(next)).apply()
+            } else {
+                val next = _altReviews.value.filterNot {
+                    it.symbol.equals(symbol, ignoreCase = true) && reviewDayKey(it.createdAt) == dayKey
+                }
+                _altReviews.value = next
+                prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
             }
-            _altReviews.value = next
-            prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
         }
     }
 
-    fun deleteAltReviewsByDay(dayKey: String) {
+    fun deleteAltReviewsByDay(dayKey: String, isShadow: Boolean = false) {
         synchronized(reviewLock) {
-            val next = _altReviews.value.filterNot { reviewDayKey(it.createdAt) == dayKey }
-            _altReviews.value = next
-            prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
+            if (isShadow) {
+                val next = _altShadowReviews.value.filterNot { reviewDayKey(it.createdAt) == dayKey }
+                _altShadowReviews.value = next
+                prefs.edit().putString(KEY_ALT_SHADOW_REVIEWS, gson.toJson(next)).apply()
+            } else {
+                val next = _altReviews.value.filterNot { reviewDayKey(it.createdAt) == dayKey }
+                _altReviews.value = next
+                prefs.edit().putString(KEY_ALT_REVIEWS, gson.toJson(next)).apply()
+            }
         }
     }
 
-    fun clearAltReviews() {
+    fun clearAltReviews(isShadow: Boolean = false) {
         synchronized(reviewLock) {
-            _altReviews.value = emptyList()
-            prefs.edit().putString(KEY_ALT_REVIEWS, "[]").apply()
+            if (isShadow) {
+                _altShadowReviews.value = emptyList()
+                _shadowManualSyncIds.value = emptySet()
+                prefs.edit()
+                    .putString(KEY_ALT_SHADOW_REVIEWS, "[]")
+                    .putString(KEY_SHADOW_MANUAL_SYNC_IDS, "[]")
+                    .apply()
+            } else {
+                _altReviews.value = emptyList()
+                prefs.edit().putString(KEY_ALT_REVIEWS, "[]").apply()
+            }
         }
     }
 
@@ -650,27 +725,34 @@ class AppRepository private constructor(context: Context) {
         synchronized(reviewLock) {
             val merged = LinkedHashSet<Long>(_syncedReviewIds.value)
             merged.addAll(ids)
-            // 只保留最近 600 条已同步 ID，避免 SharedPreferences 膨胀
-            val trimmed = if (merged.size > 600) {
-                merged.toList().takeLast(600).toSet()
+            // 只保留最近 1000 条已同步 ID，避免 SharedPreferences 膨胀
+            val trimmed = if (merged.size > 1000) {
+                merged.toList().takeLast(1000).toSet()
             } else {
                 merged.toSet()
             }
             _syncedReviewIds.value = trimmed
-            prefs.edit().putString(KEY_SYNCED_REVIEW_IDS, gson.toJson(trimmed.toList())).apply()
+            val nextQueue = _shadowManualSyncIds.value - ids.toSet()
+            _shadowManualSyncIds.value = nextQueue
+            prefs.edit()
+                .putString(KEY_SYNCED_REVIEW_IDS, gson.toJson(trimmed.toList()))
+                .putString(KEY_SHADOW_MANUAL_SYNC_IDS, gson.toJson(nextQueue.toList()))
+                .apply()
         }
     }
 
-    private fun loadSyncedReviewIds(): Set<Long> {
-        val raw = prefs.getString(KEY_SYNCED_REVIEW_IDS, null) ?: return emptySet()
+    private fun loadSyncedReviewIds(): Set<Long> = loadIdSet(KEY_SYNCED_REVIEW_IDS)
+
+    private fun loadIdSet(key: String): Set<Long> {
+        val raw = prefs.getString(key, null) ?: return emptySet()
         val type = object : TypeToken<List<Long>>() {}.type
         return runCatching {
             (gson.fromJson<List<Long>>(raw, type) ?: emptyList()).toSet()
         }.getOrDefault(emptySet())
     }
 
-    private fun loadAltReviews(): List<AltSignalReview> {
-        val raw = prefs.getString(KEY_ALT_REVIEWS, null) ?: return emptyList()
+    private fun loadAltReviews(key: String, defaultEngine: String): List<AltSignalReview> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
         val type = object : TypeToken<List<AltSignalReview>>() {}.type
         return runCatching {
             val list = gson.fromJson<List<AltSignalReview>>(raw, type) ?: emptyList()
@@ -682,6 +764,8 @@ class AppRepository private constructor(context: Context) {
                 val strat = (r.strategy as AltStrategyType?) ?: AltStrategyType.IGNITION
                 val adv = (r.adviceText as String?).orEmpty()
                 val tags = (r.tagsSummary as String?).orEmpty()
+                val tier = (r.tier as String?).orEmpty().ifBlank { if (defaultEngine == "v1_shadow") "V1" else "A" }
+                val eng = (r.engineVersion as String?).orEmpty().ifBlank { defaultEngine }
                 AltSignalReview(
                     id = r.id,
                     symbol = sym,
@@ -694,6 +778,8 @@ class AppRepository private constructor(context: Context) {
                     change24hPct = r.change24hPct,
                     adviceText = adv,
                     tagsSummary = tags,
+                    tier = tier,
+                    engineVersion = eng,
                     createdAt = r.createdAt
                 )
             }
@@ -714,6 +800,8 @@ class AppRepository private constructor(context: Context) {
         private const val KEY_QUICK_COINS = "quick_coins"
         private const val KEY_ALT_RADAR_CFG = "alt_radar_config_v1"
         private const val KEY_ALT_REVIEWS = "alt_radar_reviews_v1"
+        private const val KEY_ALT_SHADOW_REVIEWS = "alt_radar_shadow_reviews_v1"
+        private const val KEY_SHADOW_MANUAL_SYNC_IDS = "alt_radar_shadow_manual_sync_ids_v1"
         private const val KEY_SYNCED_REVIEW_IDS = "alt_radar_synced_ids_v1"
         private const val KEY_ALT_SURGE_CFG = "alt_surge_config_v1"
         private const val MAX_MESSAGES = 200

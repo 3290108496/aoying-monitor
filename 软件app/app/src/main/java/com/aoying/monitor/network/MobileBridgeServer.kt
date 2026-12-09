@@ -109,29 +109,42 @@ class MobileBridgeServer(
                 method == "GET" && path == "/bridge/pull" -> {
                     val cutoff = System.currentTimeMillis() - 48L * 3600L * 1000L
                     val syncedSet = repo.syncedReviewIds.value
-                    val reviews = repo.altReviews.value
+                    val queuedShadowIds = repo.shadowManualSyncIds.value
+
+                    fun toPayload(r: com.aoying.monitor.model.AltSignalReview, engineVer: String) = mapOf(
+                        "id" to r.id,
+                        "symbol" to r.symbol,
+                        "exchange" to r.exchange,
+                        "strategy" to r.strategy.name,
+                        "score" to r.score,
+                        "entryPrice" to r.entryPrice,
+                        "maxHighPrice" to r.maxHighPrice,
+                        "lastPrice" to r.lastPrice,
+                        "change24hPct" to r.change24hPct,
+                        "adviceText" to r.adviceText,
+                        "tagsSummary" to r.tagsSummary,
+                        "tier" to (r.tier.ifBlank { "A" }),
+                        "engineVersion" to engineVer,
+                        "createdAt" to r.createdAt,
+                        "synced" to syncedSet.contains(r.id)
+                    )
+
+                    // 主胜率复盘（v2_main）：默认自动传输
+                    val mainReviews = repo.altReviews.value
                         .filter { it.createdAt >= cutoff }
-                        .map { r ->
-                            mapOf(
-                                "id" to r.id,
-                                "symbol" to r.symbol,
-                                "exchange" to r.exchange,
-                                "strategy" to r.strategy.name,
-                                "score" to r.score,
-                                "entryPrice" to r.entryPrice,
-                                "maxHighPrice" to r.maxHighPrice,
-                                "lastPrice" to r.lastPrice,
-                                "change24hPct" to r.change24hPct,
-                                "adviceText" to r.adviceText,
-                                "tagsSummary" to r.tagsSummary,
-                                "createdAt" to r.createdAt,
-                                "synced" to syncedSet.contains(r.id)
-                            )
-                        }
+                        .map { toPayload(it, it.engineVersion.ifBlank { "v2_main" }) }
+
+                    // 原胜率复盘（v1_shadow）：仅传输用户手动点击「一键传输」加入队列的记录
+                    val shadowReviews = if (queuedShadowIds.isNotEmpty()) {
+                        repo.altShadowReviews.value
+                            .filter { it.createdAt >= cutoff && queuedShadowIds.contains(it.id) }
+                            .map { toPayload(it, "v1_shadow") }
+                    } else emptyList()
+
                     val resp = mapOf(
                         "ok" to true,
                         "version" to BuildConfig.VERSION_NAME,
-                        "reviews" to reviews
+                        "reviews" to (mainReviews + shadowReviews)
                     )
                     writeResponse(s, 200, gson.toJson(resp))
                 }

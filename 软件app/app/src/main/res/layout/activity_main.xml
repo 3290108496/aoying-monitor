@@ -874,10 +874,65 @@
                         android:background="@drawable/bg_chip"
                         android:gravity="center"
                         android:paddingHorizontal="9dp"
-                        android:text="📊 胜率复盘"
+                        android:text="📊 胜率复盘 ▾"
                         android:textColor="@color/text_secondary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Collapsible Dual-Engine Review Switcher (🏆 主胜率复盘 / 📦 原胜率复盘 + 📡 手动一键传输) -->
+                <LinearLayout
+                    android:id="@+id/radarReviewModeBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp"
+                    android:layout_marginBottom="7dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/btnReviewModeMain"
+                        android:layout_width="wrap_content"
+                        android:layout_height="27dp"
+                        android:background="@drawable/bg_chip_active"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="🏆 主胜率复盘(新v2)"
+                        android:textColor="@color/accent_amber"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnReviewModeShadow"
+                        android:layout_width="wrap_content"
+                        android:layout_height="27dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_chip"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="📦 原胜率复盘(旧v1)"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/btnShadowManualSync"
+                        android:layout_width="wrap_content"
+                        android:layout_height="27dp"
+                        android:background="@drawable/bg_chip_active"
+                        android:gravity="center"
+                        android:paddingHorizontal="9dp"
+                        android:text="📡 一键传输"
+                        android:textColor="#38BDF8"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <!-- Today Review Search Bar (Above Today Summary Card, Only visible in 胜率复盘) -->
@@ -978,6 +1033,16 @@
                         android:layout_marginTop="6dp"
                         android:orientation="vertical"
                         android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvRadarReviewAbCompare"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="4dp"
+                            android:text="A/B 今日 PK：新v2 -- vs 旧v1 --"
+                            android:textColor="#FDE047"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/tvRadarReviewByType"

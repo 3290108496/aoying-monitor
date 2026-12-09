@@ -97,6 +97,8 @@ class MainActivity : AppCompatActivity() {
     private var reviewHeaderExpanded = false
     private var reviewCardsAllExpanded = true
     private var reviewSearchQuery = ""
+    private var reviewSubMode = "main" // "main"=主胜率复盘(新v2) | "shadow"=原胜率复盘(旧v1)
+    private var reviewModeBarExpanded = true
 
     // Floating window state on 看盘 / 老大 tab
     private var immersiveNavHidden = false
@@ -1014,22 +1016,26 @@ class MainActivity : AppCompatActivity() {
             onOpenChart = { sym -> jumpToCoinGlass(sym, "tv") },
             onOpenHeatmap = { sym -> jumpToCoinGlass(sym, "heatmap") },
             onDeleteCoinGroup = { sym, dayKey ->
+                val isShadow = reviewSubMode == "shadow"
+                val label = if (isShadow) "原胜率复盘(旧v1)" else "主胜率复盘(新v2)"
                 AlertDialog.Builder(this)
                     .setTitle("删除该币复盘")
-                    .setMessage("确认删除 $sym 在 $dayKey 周期内的全部复盘推送记录？")
+                    .setMessage("确认删除 $sym 在「$label」$dayKey 周期内的全部推送记录？")
                     .setPositiveButton("删除") { _, _ ->
-                        repo.deleteAltReviewsBySymbolAndDay(sym, dayKey)
+                        repo.deleteAltReviewsBySymbolAndDay(sym, dayKey, isShadow = isShadow)
                         Toast.makeText(this, "已删除 $sym 复盘卡片", Toast.LENGTH_SHORT).show()
                     }
                     .setNegativeButton("取消", null)
                     .show()
             },
             onDeleteDay = { dayKey ->
+                val isShadow = reviewSubMode == "shadow"
+                val label = if (isShadow) "原胜率复盘(旧v1)" else "主胜率复盘(新v2)"
                 AlertDialog.Builder(this)
                     .setTitle("删除整天复盘")
-                    .setMessage("确认清空 $dayKey 这一整天的全部复盘记录？")
+                    .setMessage("确认清空「$label」$dayKey 这一整天的全部复盘记录？")
                     .setPositiveButton("删除整天") { _, _ ->
-                        repo.deleteAltReviewsByDay(dayKey)
+                        repo.deleteAltReviewsByDay(dayKey, isShadow = isShadow)
                         Toast.makeText(this, "已删除 $dayKey 整天复盘记录", Toast.LENGTH_SHORT).show()
                     }
                     .setNegativeButton("取消", null)
@@ -1168,7 +1174,33 @@ class MainActivity : AppCompatActivity() {
         binding.btnRadarFilterSteady.setOnClickListener { setRadarFilter("steady") }
         binding.btnRadarFilterGreen.setOnClickListener { setRadarFilter("green") }
         binding.btnRadarFilterAccum.setOnClickListener { setRadarFilter("accum") }
-        binding.btnRadarFilterReview.setOnClickListener { setRadarFilter("review") }
+        binding.btnRadarFilterReview.setOnClickListener {
+            if (currentRadarFilter == "review") {
+                reviewModeBarExpanded = !reviewModeBarExpanded
+                renderAltRadarLists()
+            } else {
+                reviewSubMode = "main"
+                reviewModeBarExpanded = true
+                setRadarFilter("review")
+            }
+        }
+        binding.btnReviewModeMain.setOnClickListener {
+            reviewSubMode = "main"
+            renderAltRadarLists()
+        }
+        binding.btnReviewModeShadow.setOnClickListener {
+            reviewSubMode = "shadow"
+            renderAltRadarLists()
+        }
+        binding.btnShadowManualSync.setOnClickListener {
+            val queued = repo.queueAllShadowReviewsForTransfer()
+            if (queued > 0) {
+                Toast.makeText(this, "📡 已加入手动传输队列（${queued}条旧v1记录），电脑 5 秒内自动拉取", Toast.LENGTH_LONG).show()
+                renderAltRadarLists()
+            } else {
+                Toast.makeText(this, "✅ 当前 48h 内旧v1记录已全部传完，无需重复传输", Toast.LENGTH_SHORT).show()
+            }
+        }
 
         binding.btnToggleReviewHeader.setOnClickListener {
             reviewHeaderExpanded = !reviewHeaderExpanded
@@ -1218,12 +1250,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnClearRadarReviews.setOnClickListener {
+            val isShadow = reviewSubMode == "shadow"
+            val label = if (isShadow) "原胜率复盘(旧v1)" else "主胜率复盘(新v2)"
             AlertDialog.Builder(this)
-                .setTitle("清空复盘记录")
-                .setMessage("确认清空全部历史高分信号复盘记录？")
+                .setTitle("清空$label")
+                .setMessage("确认清空「$label」全部历史复盘记录？")
                 .setPositiveButton("清空") { _, _ ->
-                    repo.clearAltReviews()
-                    Toast.makeText(this, "已清空复盘记录", Toast.LENGTH_SHORT).show()
+                    repo.clearAltReviews(isShadow = isShadow)
+                    Toast.makeText(this, "已清空$label", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("取消", null)
                 .show()
@@ -1277,39 +1311,86 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderAltRadarLists() {
         val isReview = currentRadarFilter == "review"
+        val isShadow = reviewSubMode == "shadow"
+        binding.radarReviewModeBar.visibility = if (isReview && reviewModeBarExpanded) View.VISIBLE else View.GONE
         binding.radarReviewHeader.visibility = if (isReview) View.VISIBLE else View.GONE
         binding.radarReviewSearchBar.visibility = if (isReview) View.VISIBLE else View.GONE
         binding.rvAltReviews.visibility = if (isReview) View.VISIBLE else View.GONE
         binding.rvAltSignals.visibility = if (isReview) View.GONE else View.VISIBLE
 
+        binding.btnRadarFilterReview.text = when {
+            !isReview -> "📊 胜率复盘 ▾"
+            isShadow -> if (reviewModeBarExpanded) "📦 原复盘 ▴" else "📦 原复盘 ▾"
+            else -> if (reviewModeBarExpanded) "🏆 主复盘 ▴" else "🏆 主复盘 ▾"
+        }
+
         if (isReview) {
-            val reviews = repo.altReviews.value
-            val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
-            val todayItems = reviews.filter { AppRepository.reviewDayKey(it.createdAt) == todayKey }
-            val todayByCoin = todayItems.groupBy { it.symbol }
-            val todayCoinCount = todayByCoin.size
-            val todayWinCoins = todayByCoin.values.count { list ->
-                val first = list.minByOrNull { it.createdAt }?.entryPrice ?: 0.0
-                val maxH = list.maxOfOrNull { it.maxHighPrice } ?: 0.0
-                first > 0.0 && ((maxH - first) / first) * 100.0 >= 2.0
+            fun styleModeBtn(btn: TextView, active: Boolean) {
+                btn.setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip)
+                btn.setTextColor(Color.parseColor(if (active) "#F0B90B" else "#8A9BB5"))
             }
-            val todayWinRate = if (todayCoinCount > 0) String.format(Locale.US, "%.1f%%", (todayWinCoins * 100.0) / todayCoinCount) else "--"
-            val todayAvgMax = if (todayCoinCount > 0) {
-                val avg = todayByCoin.values.map { list ->
-                    val first = list.minByOrNull { it.createdAt }?.entryPrice ?: 0.0
-                    val maxH = list.maxOfOrNull { it.maxHighPrice } ?: 0.0
+            styleModeBtn(binding.btnReviewModeMain, !isShadow)
+            styleModeBtn(binding.btnReviewModeShadow, isShadow)
+
+            val mainReviews = repo.altReviews.value
+            val shadowReviews = repo.altShadowReviews.value
+            val reviews = if (isShadow) shadowReviews else mainReviews
+            val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
+
+            fun calcDayStats(list: List<com.aoying.monitor.model.AltSignalReview>): Triple<Int, String, String> {
+                val today = list.filter { AppRepository.reviewDayKey(it.createdAt) == todayKey }
+                val byCoin = today.groupBy { it.symbol }
+                val cnt = byCoin.size
+                if (cnt == 0) return Triple(0, "--", "--")
+                val winCoins = byCoin.values.count { group ->
+                    val first = group.minByOrNull { it.createdAt }?.entryPrice ?: 0.0
+                    val maxH = group.maxOfOrNull { it.maxHighPrice } ?: 0.0
+                    first > 0.0 && ((maxH - first) / first) * 100.0 >= 2.0
+                }
+                val wr = String.format(Locale.US, "%.1f%%", (winCoins * 100.0) / cnt)
+                val avgMax = byCoin.values.map { group ->
+                    val first = group.minByOrNull { it.createdAt }?.entryPrice ?: 0.0
+                    val maxH = group.maxOfOrNull { it.maxHighPrice } ?: 0.0
                     if (first > 0.0) ((maxH - first) / first) * 100.0 else 0.0
                 }.average()
-                String.format(Locale.US, "+%.2f%%", avg)
-            } else "--"
+                return Triple(cnt, wr, String.format(Locale.US, "+%.2f%%", avgMax))
+            }
+
+            val (mainCnt, mainWr, mainAvg) = calcDayStats(mainReviews)
+            val (shadCnt, shadWr, shadAvg) = calcDayStats(shadowReviews)
+            binding.tvRadarReviewAbCompare.text =
+                "⚔️ 今日 A/B 对照：新v2 ${mainCnt}币/$mainWr(均$mainAvg)  vs  旧v1 ${shadCnt}币/$shadWr(均$shadAvg)"
+
+            val todayItems = reviews.filter { AppRepository.reviewDayKey(it.createdAt) == todayKey }
+            val (todayCoinCount, todayWinRate, todayAvgMax) = if (isShadow) {
+                Triple(shadCnt, shadWr, shadAvg)
+            } else {
+                Triple(mainCnt, mainWr, mainAvg)
+            }
 
             val syncedIds = repo.syncedReviewIds.value
+            val queuedShadowIds = repo.shadowManualSyncIds.value
+            val showShadowSyncBtn = isShadow && com.aoying.monitor.BuildConfig.IS_ADMIN_BUILD
+            binding.btnShadowManualSync.visibility = if (showShadowSyncBtn) View.VISIBLE else View.GONE
+            if (showShadowSyncBtn) {
+                val cutoff = System.currentTimeMillis() - 48L * 3600L * 1000L
+                val unsyncedShadow = shadowReviews.count { it.createdAt >= cutoff && !syncedIds.contains(it.id) }
+                val pendingQ = queuedShadowIds.size
+                binding.btnShadowManualSync.text = when {
+                    pendingQ > 0 -> "⏳ 传输中($pendingQ)"
+                    unsyncedShadow > 0 -> "📡 一键传输($unsyncedShadow)"
+                    else -> "✅ 已全传"
+                }
+            }
+
+            val modeLabel = if (isShadow) "📦原v1" else "🏆主v2"
             val adminSyncSuffix = if (com.aoying.monitor.BuildConfig.IS_ADMIN_BUILD) {
                 val syncedToday = todayItems.count { syncedIds.contains(it.id) }
-                " · [管理员版 📡已传 $syncedToday/${todayItems.size}]"
+                if (isShadow) " · [手动传 $syncedToday/${todayItems.size}]"
+                else " · [默认传 📡$syncedToday/${todayItems.size}]"
             } else ""
             binding.tvRadarReviewSummary.text =
-                "📅 今日(08:00起) ${todayCoinCount}币/${todayItems.size}推 · 币种胜率(≥2%) $todayWinRate · 均最高 $todayAvgMax$adminSyncSuffix"
+                "$modeLabel 今日 ${todayCoinCount}币/${todayItems.size}推 · 胜率(≥2%) $todayWinRate · 均高 $todayAvgMax$adminSyncSuffix"
             val byType = AltReviewAdapter.formatByTypeWinRate(todayItems)
             binding.tvRadarReviewByType.text = if (byType.isNotBlank()) "今日分类型胜率：$byType" else "今日暂无推送（历史日期自动折叠在下方）"
 
@@ -1326,8 +1407,10 @@ class MainActivity : AppCompatActivity() {
             )
             binding.tvRadarEmpty.text = if (reviewSearchQuery.isNotEmpty()) {
                 "今天（08:00起）暂未推送过包含「$reviewSearchQuery」的币种"
+            } else if (isShadow) {
+                "暂无上一代 v1 对照记录\n后台静默扫描命中旧策略时会自动沉淀在此，点右上「📡 一键传输」可手动发给电脑"
             } else {
-                "暂无高分信号复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号或命中极速爆拉时会自动入库追踪"
+                "暂无新一代 v2 高分复盘记录\n当雷达扫到 ≥${repo.altRadarConfig.value.alertScoreThreshold} 分信号时会自动入库并默认传给电脑"
             }
             binding.tvRadarEmpty.visibility = if (displayReviews.isEmpty()) View.VISIBLE else View.GONE
         } else {
@@ -3002,6 +3085,20 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     repo.altReviews.collect {
                         if (currentRadarFilter == "review") renderAltRadarLists()
+                    }
+                }
+
+                launch {
+                    repo.altShadowReviews.collect {
+                        if (currentRadarFilter == "review") renderAltRadarLists()
+                    }
+                }
+
+                launch {
+                    repo.shadowManualSyncIds.collect {
+                        if (currentRadarFilter == "review" && com.aoying.monitor.BuildConfig.IS_ADMIN_BUILD) {
+                            renderAltRadarLists()
+                        }
                     }
                 }
 

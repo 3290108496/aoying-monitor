@@ -145,7 +145,8 @@ object AlertNotifier {
         title: String,
         body: String,
         cgMode: String = "tv",
-        saveToMessageCenter: Boolean = true
+        saveToMessageCenter: Boolean = true,
+        forceSilent: Boolean = false
     ) {
         val appCtx = context.applicationContext
         ensureChannels(appCtx)
@@ -238,6 +239,11 @@ object AlertNotifier {
             }
         }
 
+        if (forceSilent) {
+            shouldVibrate = false
+            vibLabel = "👀 A级观察 · 静默出卡（未震动）"
+        }
+
         val msgId = System.currentTimeMillis() + notifyIdCounter.incrementAndGet()
         if (saveToMessageCenter) {
             repo.addLocalMessage(
@@ -274,7 +280,7 @@ object AlertNotifier {
             }
         }
 
-        postSystemNotification(appCtx, type, symbol, title, body, cgMode, shouldVibrate, settings.soundEnabled)
+        postSystemNotification(appCtx, type, symbol, title, body, cgMode, shouldVibrate, settings.soundEnabled && !forceSilent)
 
         // 博主跟单「每 5 分钟复提醒」：若该条消息一直未读，每隔 5 分钟按博主节奏复震提醒一次（最多 12 次防彻夜耗电）
         if (scheduleTrader5MinRepeat && saveToMessageCenter) {
