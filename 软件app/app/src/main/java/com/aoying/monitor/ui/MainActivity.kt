@@ -1303,8 +1303,13 @@ class MainActivity : AppCompatActivity() {
                 String.format(Locale.US, "+%.2f%%", avg)
             } else "--"
 
+            val syncedIds = repo.syncedReviewIds.value
+            val adminSyncSuffix = if (com.aoying.monitor.BuildConfig.IS_ADMIN_BUILD) {
+                val syncedToday = todayItems.count { syncedIds.contains(it.id) }
+                " · [管理员版 📡已传 $syncedToday/${todayItems.size}]"
+            } else ""
             binding.tvRadarReviewSummary.text =
-                "📅 今日(08:00起) ${todayCoinCount}币/${todayItems.size}推 · 币种胜率(≥2%) $todayWinRate · 均最高 $todayAvgMax"
+                "📅 今日(08:00起) ${todayCoinCount}币/${todayItems.size}推 · 币种胜率(≥2%) $todayWinRate · 均最高 $todayAvgMax$adminSyncSuffix"
             val byType = AltReviewAdapter.formatByTypeWinRate(todayItems)
             binding.tvRadarReviewByType.text = if (byType.isNotBlank()) "今日分类型胜率：$byType" else "今日暂无推送（历史日期自动折叠在下方）"
 
@@ -1314,7 +1319,11 @@ class MainActivity : AppCompatActivity() {
             } else {
                 reviews
             }
-            altReviewAdapter.submit(displayReviews, forceShowToday = reviewSearchQuery.isNotEmpty())
+            altReviewAdapter.submit(
+                displayReviews,
+                forceShowToday = reviewSearchQuery.isNotEmpty(),
+                syncedIds = syncedIds
+            )
             binding.tvRadarEmpty.text = if (reviewSearchQuery.isNotEmpty()) {
                 "今天（08:00起）暂未推送过包含「$reviewSearchQuery」的币种"
             } else {
@@ -1330,7 +1339,15 @@ class MainActivity : AppCompatActivity() {
                 "accum" -> all.filter { it.strategy == AltStrategyType.SIDEWAYS_ACCUM }
                 else -> all
             }
-            altSignalAdapter.submit(filtered)
+            val syncedIds = repo.syncedReviewIds.value
+            val todayKey = AppRepository.reviewDayKey(System.currentTimeMillis())
+            val syncedKeys = if (com.aoying.monitor.BuildConfig.IS_ADMIN_BUILD) {
+                repo.altReviews.value
+                    .filter { AppRepository.reviewDayKey(it.createdAt) == todayKey && syncedIds.contains(it.id) }
+                    .map { "${it.symbol}|${it.strategy.name}" }
+                    .toSet()
+            } else emptySet()
+            altSignalAdapter.submit(filtered, syncedKeys)
             binding.tvRadarEmpty.text = "暂未扫描到 ≥60 分的强潜力山寨币\n点「🔄 扫描」或在「⚙️ 参数」调整阈值"
             binding.tvRadarEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         }
@@ -2985,6 +3002,12 @@ class MainActivity : AppCompatActivity() {
                 launch {
                     repo.altReviews.collect {
                         if (currentRadarFilter == "review") renderAltRadarLists()
+                    }
+                }
+
+                launch {
+                    repo.syncedReviewIds.collect {
+                        if (com.aoying.monitor.BuildConfig.IS_ADMIN_BUILD) renderAltRadarLists()
                     }
                 }
 

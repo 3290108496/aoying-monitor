@@ -17,10 +17,12 @@ android {
         applicationId = "com.aoying.monitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "1.6.2"
+        versionCode = 32
+        versionName = "1.6.3-admin"
 
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"$expectedCertSha256\"")
+        // 仅 v1.6.3 管理员版开启电脑同步桥接与传输标注；后续公开版本务必改回 false
+        buildConfigField("Boolean", "IS_ADMIN_BUILD", "true")
     }
 
     signingConfigs {

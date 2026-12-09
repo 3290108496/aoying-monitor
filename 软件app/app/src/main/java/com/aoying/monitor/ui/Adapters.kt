@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import com.aoying.monitor.BuildConfig
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.data.FormatUtils
 import com.aoying.monitor.data.UsStockContractHelper
@@ -390,9 +391,11 @@ class AltSignalAdapter(
 ) : RecyclerView.Adapter<AltSignalAdapter.VH>() {
 
     private var items: List<AltRadarSignal> = emptyList()
+    private var syncedKeys: Set<String> = emptySet()
 
-    fun submit(list: List<AltRadarSignal>) {
+    fun submit(list: List<AltRadarSignal>, syncedKeys: Set<String> = emptySet()) {
         items = list
+        this.syncedKeys = syncedKeys
         notifyDataSetChanged()
     }
 
@@ -470,7 +473,11 @@ class AltSignalAdapter(
         }
 
         val fs = if (item.fundingRatePct >= 0.0) "+" else ""
-        b.tvAltFunding.text = "资费 $fs${String.format("%.3f", item.fundingRatePct)}% · 强弱 ${if (item.vsBtcPct >= 0) "+" else ""}${String.format("%.1f", item.vsBtcPct)}%"
+        val syncSuffix = if (BuildConfig.IS_ADMIN_BUILD) {
+            val isSynced = syncedKeys.contains("${item.symbol}|${item.strategy.name}")
+            if (isSynced) " · 📡已传电脑" else " · ⏳未传"
+        } else ""
+        b.tvAltFunding.text = "资费 $fs${String.format("%.3f", item.fundingRatePct)}% · 强弱 ${if (item.vsBtcPct >= 0) "+" else ""}${String.format("%.1f", item.vsBtcPct)}%$syncSuffix"
 
         b.btnAltHeatmap.setOnClickListener { onOpenHeatmap(item.symbol) }
         b.btnAltChart.setOnClickListener { onOpenChart(item.symbol) }
@@ -526,12 +533,18 @@ class AltReviewAdapter(
     // 今日整组卡片默认展开；点「收起全部卡片」可整块隐藏今日币种卡片
     private var todayCardsExpanded = true
     private var forceShowToday = false
+    private var syncedReviewIds: Set<Long> = emptySet()
     // 单币卡片默认折叠；记录用户手动展开的 "dayKey|symbol"
     private val expandedCoinGroups = HashSet<String>()
 
-    fun submit(list: List<AltSignalReview>, forceShowToday: Boolean = false) {
+    fun submit(
+        list: List<AltSignalReview>,
+        forceShowToday: Boolean = false,
+        syncedIds: Set<Long> = emptySet()
+    ) {
         rawReviews = list
         this.forceShowToday = forceShowToday
+        this.syncedReviewIds = syncedIds
         rebuildRows()
     }
 
@@ -680,6 +693,15 @@ class AltReviewAdapter(
             else -> "#94A3B8"
         }
         appendSpan("$curSign${String.format(java.util.Locale.US, "%.2f", curPct)}%", curColor, bold = true)
+        if (BuildConfig.IS_ADMIN_BUILD) {
+            val totalP = row.pushes.size
+            val syncedP = row.pushes.count { syncedReviewIds.contains(it.id) }
+            when {
+                syncedP >= totalP && totalP > 0 -> appendSpan("  · 📡已传", "#0ECB81", bold = true)
+                syncedP > 0 -> appendSpan("  · 📡已传$syncedP/$totalP", "#F0B90B", bold = true)
+                else -> appendSpan("  · ⏳未传", "#94A3B8", bold = false)
+            }
+        }
         b.tvGrpSummaryLine.text = ssb
 
         val isExpanded = expandedCoinGroups.contains(row.groupKey)
@@ -714,9 +736,12 @@ class AltReviewAdapter(
                     AltStrategyType.PULLBACK -> "#38BDF8"
                 }
 
-                // Line 1: ① [策略 分数] 精确推送时间 @ 信号价
+                // Line 1: ① [策略 分数] 精确推送时间 @ 信号价 (+ 管理员版传输标记)
                 val l1 = TextView(ctx).apply {
-                    text = "${idx + 1}. [${p.strategy.label} ${p.score}分]  $pTime  @ ${FormatUtils.formatPrice(p.entryPrice)}"
+                    val syncTag = if (BuildConfig.IS_ADMIN_BUILD) {
+                        if (syncedReviewIds.contains(p.id)) "  [📡已传]" else "  [⏳未传]"
+                    } else ""
+                    text = "${idx + 1}. [${p.strategy.label} ${p.score}分]  $pTime  @ ${FormatUtils.formatPrice(p.entryPrice)}$syncTag"
                     textSize = 11f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.parseColor(stratColor))

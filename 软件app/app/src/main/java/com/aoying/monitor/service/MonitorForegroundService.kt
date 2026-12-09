@@ -15,12 +15,14 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.aoying.monitor.BuildConfig
 import com.aoying.monitor.data.AppRepository
 import com.aoying.monitor.license.LicenseManager
 import com.aoying.monitor.network.AltcoinRadarEngine
 import com.aoying.monitor.network.AltcoinSurgeEngine
 import com.aoying.monitor.network.BinanceCopyTradeEngine
 import com.aoying.monitor.network.BinancePriceWsClient
+import com.aoying.monitor.network.MobileBridgeServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +41,7 @@ class MonitorForegroundService : Service() {
     private lateinit var copyTradeEngine: BinanceCopyTradeEngine
     private lateinit var altRadarEngine: AltcoinRadarEngine
     private lateinit var altSurgeEngine: AltcoinSurgeEngine
+    private var mobileBridgeServer: MobileBridgeServer? = null
     private var traderLoopJob: Job? = null
     private var notifRefreshJob: Job? = null
     private var licenseGuardJob: Job? = null
@@ -72,6 +75,9 @@ class MonitorForegroundService : Service() {
         copyTradeEngine = BinanceCopyTradeEngine(this, repo, serviceScope)
         altRadarEngine = AltcoinRadarEngine(this, repo)
         altSurgeEngine = AltcoinSurgeEngine(this, repo)
+        if (BuildConfig.IS_ADMIN_BUILD) {
+            mobileBridgeServer = MobileBridgeServer(repo, serviceScope).also { it.start() }
+        }
 
         runCatching {
             val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
@@ -381,6 +387,7 @@ class MonitorForegroundService : Service() {
         notifRefreshJob?.cancel()
         priceWsClient.stop()
         copyTradeEngine.cancelPendingBursts()
+        mobileBridgeServer?.stop()
         repo.updateRuntimeStatus { it.copy(serviceRunning = false, wsConnected = false) }
         runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -397,6 +404,7 @@ class MonitorForegroundService : Service() {
         notifRefreshJob?.cancel()
         priceWsClient.stop()
         copyTradeEngine.cancelPendingBursts()
+        mobileBridgeServer?.stop()
         serviceScope.cancel()
         wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
         repo.updateRuntimeStatus { it.copy(serviceRunning = false, wsConnected = false) }

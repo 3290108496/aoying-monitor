@@ -92,6 +92,10 @@ class AppRepository private constructor(context: Context) {
     private val _altReviews = MutableStateFlow(loadAltReviews())
     val altReviews: StateFlow<List<AltSignalReview>> = _altReviews.asStateFlow()
 
+    // 管理员版：已由电脑 web-radar 确认接收(ACK)的复盘卡片 ID 集合
+    private val _syncedReviewIds = MutableStateFlow(loadSyncedReviewIds())
+    val syncedReviewIds: StateFlow<Set<Long>> = _syncedReviewIds.asStateFlow()
+
     private val _altRadarStatus = MutableStateFlow(AltRadarStatus())
     val altRadarStatus: StateFlow<AltRadarStatus> = _altRadarStatus.asStateFlow()
 
@@ -641,6 +645,30 @@ class AppRepository private constructor(context: Context) {
         }.getOrDefault(AltSurgeConfig())
     }
 
+    fun markReviewsSynced(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        synchronized(reviewLock) {
+            val merged = LinkedHashSet<Long>(_syncedReviewIds.value)
+            merged.addAll(ids)
+            // 只保留最近 600 条已同步 ID，避免 SharedPreferences 膨胀
+            val trimmed = if (merged.size > 600) {
+                merged.toList().takeLast(600).toSet()
+            } else {
+                merged.toSet()
+            }
+            _syncedReviewIds.value = trimmed
+            prefs.edit().putString(KEY_SYNCED_REVIEW_IDS, gson.toJson(trimmed.toList())).apply()
+        }
+    }
+
+    private fun loadSyncedReviewIds(): Set<Long> {
+        val raw = prefs.getString(KEY_SYNCED_REVIEW_IDS, null) ?: return emptySet()
+        val type = object : TypeToken<List<Long>>() {}.type
+        return runCatching {
+            (gson.fromJson<List<Long>>(raw, type) ?: emptyList()).toSet()
+        }.getOrDefault(emptySet())
+    }
+
     private fun loadAltReviews(): List<AltSignalReview> {
         val raw = prefs.getString(KEY_ALT_REVIEWS, null) ?: return emptyList()
         val type = object : TypeToken<List<AltSignalReview>>() {}.type
@@ -686,6 +714,7 @@ class AppRepository private constructor(context: Context) {
         private const val KEY_QUICK_COINS = "quick_coins"
         private const val KEY_ALT_RADAR_CFG = "alt_radar_config_v1"
         private const val KEY_ALT_REVIEWS = "alt_radar_reviews_v1"
+        private const val KEY_SYNCED_REVIEW_IDS = "alt_radar_synced_ids_v1"
         private const val KEY_ALT_SURGE_CFG = "alt_surge_config_v1"
         private const val MAX_MESSAGES = 200
         private const val MAX_RECENT_ORDERS = 80
