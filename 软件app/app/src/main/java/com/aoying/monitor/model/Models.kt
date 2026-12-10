@@ -228,6 +228,11 @@ data class AltRadarConfig(
     val dataSource: RadarDataSource = RadarDataSource.DUAL,
     val pollIntervalSec: Int = 30,
     val minVolume24hMillion: Double = 5.0,
+    // 新一代 v2 分策略独立 24h 成交额门槛（M USDT，不影响旧 v1 对照引擎）
+    val ignMinVol24hM: Double = 4.0,
+    val steadyMinVol24hM: Double = 1.5,
+    val greenMinVol24hM: Double = 1.5,
+    val accumMinVol24hM: Double = 2.0,
     val alertScoreThreshold: Int = 75,
     val enableIgnition: Boolean = true,
     val enableSteadyClimb: Boolean = true,

@@ -660,10 +660,15 @@ class AppRepository private constructor(context: Context) {
             val hasV156 = raw.contains("greenMinCount")
             val hasV157 = raw.contains("greenMaxMinorReds")
             val hasV161 = raw.contains("enableChopFilter")
+            val hasV165 = raw.contains("ignMinVol24hM")
             parsed.copy(
                 dataSource = if (raw.contains("dataSource") && parsed.dataSource != null) parsed.dataSource else RadarDataSource.DUAL,
                 pollIntervalSec = if (raw.contains("pollIntervalSec")) parsed.pollIntervalSec.coerceIn(15, 300) else 30,
                 minVolume24hMillion = if (hasV155) parsed.minVolume24hMillion.coerceIn(0.5, 500.0) else 5.0,
+                ignMinVol24hM = if (hasV165) parsed.ignMinVol24hM.coerceIn(0.5, 500.0) else 4.0,
+                steadyMinVol24hM = if (hasV165) parsed.steadyMinVol24hM.coerceIn(0.5, 500.0) else 1.5,
+                greenMinVol24hM = if (hasV165) parsed.greenMinVol24hM.coerceIn(0.5, 500.0) else 1.5,
+                accumMinVol24hM = if (hasV165) parsed.accumMinVol24hM.coerceIn(0.5, 500.0) else 2.0,
                 enableSteadyClimb = if (raw.contains("enableSteadyClimb")) parsed.enableSteadyClimb else true,
                 enableConsecutiveGreen = if (hasV156) parsed.enableConsecutiveGreen else true,
                 enableSidewaysAccum = if (hasV156) parsed.enableSidewaysAccum else true,

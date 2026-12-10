@@ -17,8 +17,8 @@ android {
         applicationId = "com.aoying.monitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 33
-        versionName = "1.6.4-admin"
+        versionCode = 34
+        versionName = "1.6.5-admin"
 
         buildConfigField("String", "EXPECTED_CERT_SHA256", "\"$expectedCertSha256\"")
         // 管理员双引擎 A/B 对照内测版开启电脑同步桥接与传输标注；对外正式版务必改回 false

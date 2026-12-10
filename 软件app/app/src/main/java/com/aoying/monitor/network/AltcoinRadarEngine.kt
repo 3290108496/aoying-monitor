@@ -224,11 +224,20 @@ class AltcoinRadarEngine(
             } else 0.0
             val btcRedLight = btc15mPct <= -1.5
 
-            val minQuoteVol = cfg.minVolume24hMillion.coerceAtLeast(0.5) * 1_000_000.0
+            // 旧 v1 保持原公用门槛不动；新 v2 按四策略独立门槛取最小值入池（连阳/推土机 1.5M、吸筹 2.0M、点火 4.0M）
+            val minQuoteVolV1 = cfg.minVolume24hMillion.coerceAtLeast(0.5) * 1_000_000.0
+            val v2EnabledVols = buildList {
+                if (cfg.enableIgnition) add(cfg.ignMinVol24hM)
+                if (cfg.enableSteadyClimb) add(cfg.steadyMinVol24hM)
+                if (cfg.enableConsecutiveGreen) add(cfg.greenMinVol24hM)
+                if (cfg.enableSidewaysAccum) add(cfg.accumMinVol24hM)
+            }
+            val minQuoteVolV2 = (v2EnabledVols.minOrNull() ?: cfg.minVolume24hMillion).coerceAtLeast(0.5) * 1_000_000.0
+            val stage1MinVol = minOf(minQuoteVolV1, minQuoteVolV2)
             val eligible = mergedMap.values.filter { t ->
                 t.symbol.endsWith("USDT") &&
                     !EXCLUDED_SYMBOLS.contains(t.symbol) &&
-                    t.quoteVol24h >= minQuoteVol &&
+                    t.quoteVol24h >= stage1MinVol &&
                     t.price > 0.0
             }
 
@@ -238,24 +247,30 @@ class AltcoinRadarEngine(
 
             // 高优先级候选（15m 短线动量 + 贴近前高 + 成交活跃）
             val highPriority = eligible.sortedByDescending { t ->
-                val shortMom = (shortMomMap[t.symbol] ?: 0.0).coerceIn(-3.0, 10.0) * 5.0
+                val shortMom = (shortMomMap[t.symbol] ?: 0.0).coerceIn(-3.0, 10.0) * 6.0
                 val nearHigh = if (t.high24h > 0.0) (t.price / t.high24h) * 20.0 else 0.0
                 val negFund = if (t.fundingRatePct <= -0.02) 7.0 else 0.0
-                val volScore = ln(t.quoteVol24h / 1_000_000.0 + 1.0) * 3.8
+                val volScore = ln(t.quoteVol24h / 1_000_000.0 + 1.0) * 2.5
                 val chgFit = if (t.chg24hPct in -15.0..28.0) 6.0 else 0.0
                 shortMom + nearHigh + negFund + volScore + chgFit
             }
 
-            // 每轮 16 币：前 8 名最高优先级 + 从第 9~48 名按轮转取 8 个（每 5 轮扫遍全网最活跃 48 币）
+            // 每轮 20 币：前 8 名综合高优 + 6 个「贴近24h前高(≥1.5%)」早期小盘起势通道 + 6 个轮转池
             val top8 = highPriority.take(8)
-            val restPool = highPriority.drop(8).take(40)
+            val top8Set = top8.map { it.symbol }.toSet()
+            val nearHigh6 = eligible
+                .filter { !top8Set.contains(it.symbol) && it.high24h > 0.0 && it.chg24hPct >= 1.5 }
+                .sortedByDescending { it.price / it.high24h }
+                .take(6)
+            val pickedSet = top8Set + nearHigh6.map { it.symbol }
+            val restPool = highPriority.filter { !pickedSet.contains(it.symbol) }.take(48)
             val roundIdx = scanRoundCounter.getAndIncrement()
-            val rotated8 = if (restPool.isNotEmpty()) {
-                val start = (roundIdx * 8) % restPool.size
-                (0 until minOf(8, restPool.size)).map { i -> restPool[(start + i) % restPool.size] }
+            val rotated6 = if (restPool.isNotEmpty()) {
+                val start = (roundIdx * 6) % restPool.size
+                (0 until minOf(6, restPool.size)).map { i -> restPool[(start + i) % restPool.size] }
             } else emptyList()
 
-            val uniqueCandidates = (top8 + rotated8).distinctBy { it.symbol }.take(16)
+            val uniqueCandidates = (top8 + nearHigh6 + rotated6).distinctBy { it.symbol }.take(20)
 
             val signals = mutableListOf<AltRadarSignal>()
             val shadowSignals = mutableListOf<AltRadarSignal>()
@@ -334,75 +349,79 @@ class AltcoinRadarEngine(
                 } else baseOverlay
 
                 val isUsStock = UsStockContractHelper.isUsStockContract(item.symbol)
+                val passV1Vol = item.quoteVol24h >= minQuoteVolV1
+                val v2SteadyCfg = cfg.copy(steadyMinGainPct = minOf(cfg.steadyMinGainPct, 2.0))
 
-                // 策略① 🚀 主升点火（同一份快照同时跑：旧v1影子对照 + 新v2主力）
+                // 策略① 🚀 主升点火（旧v1原封不动走minQuoteVolV1；新v2走ignMinVol24hM=4.0M+去毒+S/A）
                 if (cfg.enableIgnition && item.chg24hPct in ignMin24..ignMax24) {
-                    val rawIgn = if (!chop.isChopRange || !chop.isChopRangeV2) {
+                    val rawIgn = if ((passV1Vol && !chop.isChopRange) || !chop.isChopRangeV2) {
                         evaluateIgnition(
                             cfg, item, curCandle, cur15mPct, oi15mPct, volRatio, prevVolRatio,
                             fundingPct, vsBtcPct, takerBuyPct, depthSnap, liqAnalysis, structure, overlay, now
                         )
                     } else null
                     if (rawIgn != null) {
-                        if (!chop.isChopRange) {
+                        if (passV1Vol && !chop.isChopRange) {
                             shadowSignals.add(rawIgn.copy(tier = "V1", engineVersion = "v1_shadow"))
                         }
                         if (!chop.isChopRangeV2) {
-                            applyV2ZeroLeakFilter(rawIgn, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
+                            applyV2ZeroLeakFilter(cfg, item.quoteVol24h, rawIgn, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
                                 ?.let { signals.add(it) }
                         }
                     }
                 }
 
-                // 策略② 🚜 推土机慢牛（同一份快照同时跑：旧v1影子对照 + 新v2主力）
+                // 策略② 🚜 推土机慢牛（旧v1原封不动；新v2走steadyMinVol24hM=1.5M + 2.0%起步 + R²≥0.88豁免）
                 if (cfg.enableSteadyClimb && item.chg24hPct in -15.0..(steadyMaxG + 10.0) &&
                     candles15m.size >= cfg.steadyCandleCount.coerceIn(4, 12) + 4
                 ) {
-                    val rawSteady = if (!chop.isChopRange || !chop.isChopRangeV2) {
+                    if (passV1Vol && !chop.isChopRange) {
                         evaluateSteadyClimb(
                             cfg, item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct,
                             vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, overlay, now
-                        )
-                    } else null
-                    if (rawSteady != null) {
-                        if (!chop.isChopRange) {
-                            shadowSignals.add(rawSteady.copy(tier = "V1", engineVersion = "v1_shadow"))
-                        }
-                        if (!chop.isChopRangeV2) {
-                            applyV2ZeroLeakFilter(rawSteady, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
+                        )?.let { shadowSignals.add(it.copy(tier = "V1", engineVersion = "v1_shadow")) }
+                    }
+                    if (!chop.isChopRangeV2) {
+                        evaluateSteadyClimb(
+                            v2SteadyCfg, item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct,
+                            vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, overlay, now
+                        )?.let { rawSteadyV2 ->
+                            applyV2ZeroLeakFilter(cfg, item.quoteVol24h, rawSteadyV2, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
                                 ?.let { signals.add(it) }
                         }
                     }
                 }
 
-                // 策略③ 🕯️ 连续阳线（旧v1保留原chop；新v2使用已修复ALLO误杀的chopV2）
+                // 策略③ 🕯️ 连续阳线（旧v1原封不动；新v2走greenMinVol24hM=1.5M + 修复ALLO误杀）
                 if (cfg.enableConsecutiveGreen && candles15m.size >= cfg.greenMinCount.coerceIn(3, 10) + 4) {
-                    val rawGreen = if (!chop.isExtremeWickChop || !chop.isExtremeWickChopV2) {
+                    val rawGreen = if ((passV1Vol && !chop.isExtremeWickChop) || !chop.isExtremeWickChopV2) {
                         evaluateConsecutiveGreen(
                             cfg, item, candles15m, cur15mPct, oi1hPct, volRatio, fundingPct,
                             vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, overlay, now
                         )
                     } else null
                     if (rawGreen != null) {
-                        if (!chop.isExtremeWickChop) {
+                        if (passV1Vol && !chop.isExtremeWickChop) {
                             shadowSignals.add(rawGreen.copy(tier = "V1", engineVersion = "v1_shadow"))
                         }
                         if (!chop.isExtremeWickChopV2) {
-                            applyV2ZeroLeakFilter(rawGreen, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
+                            applyV2ZeroLeakFilter(cfg, item.quoteVol24h, rawGreen, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
                                 ?.let { signals.add(it) }
                         }
                     }
                 }
 
-                // 策略④ 🤫 横盘吸筹偷跑（100% 豁免箱体震荡过滤器）
+                // 策略④ 🤫 横盘吸筹偷跑（旧v1原封不动；新v2走accumMinVol24hM=2.0M）
                 if (cfg.enableSidewaysAccum && candles1h.size >= 4) {
                     val rawAccum = evaluateSidewaysAccum(
                         cfg, item, candles1h, cur15mPct, oi1hPct, oi4hPct, volRatio, fundingPct,
                         vsBtcPct, takerBuyPct, structure, depthSnap, liqAnalysis, overlay, now
                     )
                     if (rawAccum != null) {
-                        shadowSignals.add(rawAccum.copy(tier = "V1", engineVersion = "v1_shadow"))
-                        applyV2ZeroLeakFilter(rawAccum, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
+                        if (passV1Vol) {
+                            shadowSignals.add(rawAccum.copy(tier = "V1", engineVersion = "v1_shadow"))
+                        }
+                        applyV2ZeroLeakFilter(cfg, item.quoteVol24h, rawAccum, isUsStock, overlay, candles15m, candles1h, takerBuyPct)
                             ?.let { signals.add(it) }
                     }
                 }
@@ -656,16 +675,42 @@ class AltcoinRadarEngine(
         val extremeWickChopV2 = er12 < 0.45 && recent12.size >= 8 && chopWickCountV2 >= (recent12.size * 0.65).toInt()
         val insideBox = boxHigh > 0.0 && price <= boxHigh * 1.01
 
+        // 新 v2 专属：早期强推土机豁免通道（近6根≥5阳 + R²≥0.88 + 涨≥1.8% 且非剧烈乱针，不被滞后1h箱体误杀）
+        var earlyBulldozerV2 = false
+        if (!extremeWickChopV2 && candles15m.size >= 6) {
+            val w6 = candles15m.takeLast(6)
+            val g6 = w6.count { it.close > it.open }
+            val gain6 = if (w6.first().open > 0.0) ((w6.last().close - w6.first().open) / w6.first().open) * 100.0 else 0.0
+            val n = w6.size.toDouble()
+            val meanX = (n - 1.0) / 2.0
+            val meanY = w6.map { it.close }.average()
+            var num = 0.0
+            var denX = 0.0
+            var denY = 0.0
+            for (i in w6.indices) {
+                val dx = i - meanX
+                val dy = w6[i].close - meanY
+                num += dx * dy
+                denX += dx * dx
+                denY += dy * dy
+            }
+            val r2 = if (denX > 0.0 && denY > 0.0) (num * num) / (denX * denY) else 0.0
+            if (g6 >= 5 && r2 >= 0.88 && gain6 >= 1.8) {
+                earlyBulldozerV2 = true
+            }
+        }
+
         val isChopV1 = when (cfg.chopFilterLevel.coerceIn(0, 2)) {
             0 -> (er12 < 0.16 && er24 < 0.16 && crosses >= 6 && insideBox) || extremeWickChopV1
             2 -> (insideBox && (er12 < 0.28 || crosses >= 4)) || extremeWickChopV1
             else -> ((er12 < 0.22 && er24 < 0.22) || crosses >= 5) && insideBox || extremeWickChopV1
         }
-        val isChopV2 = when (cfg.chopFilterLevel.coerceIn(0, 2)) {
+        val rawChopV2 = when (cfg.chopFilterLevel.coerceIn(0, 2)) {
             0 -> (er12 < 0.16 && er24 < 0.16 && crosses >= 6 && insideBox) || extremeWickChopV2
             2 -> (insideBox && (er12 < 0.28 || crosses >= 4)) || extremeWickChopV2
             else -> ((er12 < 0.22 && er24 < 0.22) || crosses >= 5) && insideBox || extremeWickChopV2
         }
+        val isChopV2 = if (earlyBulldozerV2) false else rawChopV2
         return ChopFilterResult(
             isChopRange = isChopV1,
             isExtremeWickChop = extremeWickChopV1,
@@ -676,9 +721,11 @@ class AltcoinRadarEngine(
     }
 
     /**
-     * V2 零未来函数核心规则：硬去毒 + 🏆 S级主力背书 / 👀 A级观察分级
+     * V2 零未来函数核心规则：分策略独立成交额 + 硬去毒 + 🏆 S级精选 / 👀 A级观察分级
      */
     private fun applyV2ZeroLeakFilter(
+        cfg: AltRadarConfig,
+        quoteVol24h: Double,
         sig: AltRadarSignal,
         isUsStock: Boolean,
         overlay: SmartMoneyOverlay,
@@ -686,6 +733,16 @@ class AltcoinRadarEngine(
         candles1h: List<Candle>,
         takerBuyPct: Double
     ): AltRadarSignal? {
+        // 1. 分策略独立 24h 成交额门槛（点火 4.0M / 推土机 1.5M / 连阳 1.5M / 吸筹 2.0M）
+        val reqVolM = when (sig.strategy) {
+            AltStrategyType.IGNITION -> cfg.ignMinVol24hM
+            AltStrategyType.STEADY_CLIMB -> cfg.steadyMinVol24hM
+            AltStrategyType.CONSECUTIVE_GREEN -> cfg.greenMinVol24hM
+            AltStrategyType.SIDEWAYS_ACCUM -> cfg.accumMinVol24hM
+            else -> cfg.minVolume24hMillion
+        }.coerceAtLeast(0.5)
+        if (quoteVol24h < reqVolM * 1_000_000.0) return null
+
         val hasAskWall = sig.tags.any { it.contains("卖墙") }
         val hasFutPrem = sig.tags.any { it.contains("合约虚高") }
         if (hasAskWall || hasFutPrem) return null
@@ -713,10 +770,10 @@ class AltcoinRadarEngine(
             }
         }
 
-        // S 级主力筹码背书判定（100% 触发瞬间实时数据）
+        // S 级精选收紧：现货领涨≤-0.25% OR 大户多≥1.25且高于散户 OR 散户偏空≤1.00
         val mainForceBacking = spotLead ||
-            (tLs != null && tLs >= 1.20 && (gLs == null || tLs > gLs)) ||
-            (gLs != null && gLs <= 1.10)
+            (tLs != null && tLs >= 1.25 && (gLs == null || tLs > gLs)) ||
+            (gLs != null && gLs <= 1.00)
 
         val isSTier = if (sig.strategy == AltStrategyType.SIDEWAYS_ACCUM) {
             val last4h = candles1h.takeLast(4)
